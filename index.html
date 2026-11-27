@@ -3,89 +3,72 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PCNL Puncture Simulator v7.7</title>
+  <title>PCNL Puncture Simulator v8.0 PRO</title>
   <link rel="stylesheet" href="styles.css">
-  <style>
-    header { display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:6px 10px; }
-    .header-row-1 { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .header-row-2 { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding-top:4px; border-top:1px solid #162234; }
-    .top-brief-strip { flex:1; min-width:280px; background:#0d1829; border:1px solid #1e3a5f; border-left:3px solid #38bdf8; border-radius:4px; padding:4px 8px; font-size:10.8px; line-height:1.3; color:#e2e8f0; }
-    .sl-sub { display:flex; justify-content:space-between; font-size:9.2px; color:#64748b; margin-top:-1px; font-family:monospace; }
-    .hint-banner { background:#081526; border-left:3px solid #38bdf8; padding:5px 8px; border-radius:4px; font-size:10.5px; color:#e0f2fe; line-height:1.3; }
-    .tactile-pill { background:#0a101a; border:1px solid #1e2d42; border-radius:4px; padding:4px 8px; display:flex; justify-content:space-between; align-items:center; font-size:10.5px; }
-    .cheat-tag { background:rgba(245,158,11,0.16); border:1px solid #f59e0b; color:#fde047; padding:2px 6px; border-radius:3px; font-size:9.8px; font-weight:800; letter-spacing:0.2px; }
-    .blind-overlay { position:absolute; inset:0; background:rgba(6,10,18,0.96); z-index:10; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:20px; gap:10px; }
-    .review-modal { position:fixed; inset:0; background:rgba(4,8,15,0.88); z-index:9999; display:none; align-items:center; justify-content:center; backdrop-filter:blur(5px); padding:12px; }
-    .review-card { background:#0b1322; border:1px solid #38bdf8; border-radius:8px; max-width:680px; width:100%; max-height:92vh; overflow-y:auto; padding:18px; box-shadow:0 16px 40px rgba(0,0,0,0.85); display:flex; flex-direction:column; gap:12px; }
-    .review-top { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1e293b; padding-bottom:10px; }
-    .grade-badge { font-size:28px; font-weight:900; font-family:monospace; padding:4px 14px; border-radius:6px; border:2px solid currentColor; }
-    .cmp-table { width:100%; border-collapse:collapse; font-size:11.5px; background:#070c16; border:1px solid #1e293b; border-radius:6px; overflow:hidden; }
-    .cmp-table th, .cmp-table td { padding:6px 8px; text-align:left; border-bottom:1px solid #162032; }
-    .cmp-table th { background:#0f172a; color:#38bdf8; font-size:10.5px; text-transform:uppercase; }
-    .rev-sec { background:#070c16; border:1px solid #1e293b; border-radius:6px; padding:10px 12px; }
-    .rev-sec h4 { color:#38bdf8; font-size:11.5px; text-transform:uppercase; margin-bottom:6px; letter-spacing:0.4px; }
-    .rev-list { padding-left:18px; display:flex; flex-direction:column; gap:5px; font-size:11.8px; line-height:1.42; color:#e2e8f0; }
-  </style>
 </head>
 <body>
 
 <header>
-  <!-- LINE 1: BRAND + CASE + TARGET CALYX + LIVE CASE BRIEF & CALYX NOTE BESIDE THEM -->
+  <!-- LINE 1: BRAND + CASE + TARGET CALYX + LIVE CASE BRIEF & CALYX NOTE -->
   <div class="header-row-1">
     <div class="brand">
       <span>PCNL SIMULATOR</span>
-      <span class="v-badge" style="background:#0284c7;border-color:#38bdf8;color:#fff;">v7.7</span>
+      <span class="v-badge">v8.0 PRO</span>
     </div>
 
-    <select id="caseSelect" title="Clinical Case" style="font-weight:700;">
-      <option value="0">Case 1: Standard Pelvic + Lower-Pole Stone (Hydronephrotic)</option>
-      <option value="1">Case 2: Branched Staghorn (Steep 52° Lower Neck — Dog-Leg Trap)</option>
-      <option value="2">Case 3: High Calyx Under 12th Rib (Subcostal Cephalad Triangulation)</option>
-      <option value="3">Case 4: Supracostal Upper-Pole Staghorn (11th–12th ICS Pleural Trap)</option>
-      <option value="4">Case 5: Morbid Obesity (10.4cm Depth) + Ant/Post Calyx Overlap</option>
-      <option value="5">Case 6: Horseshoe / Malrotated Kidney (Posteromedial Calyces)</option>
-      <option value="6">Case 7: Calyceal Diverticulum / Nondilated Micro-Calyx (5mm Target)</option>
-      <option value="7">Case 8: Emaciated Patient (4.8cm Shallow Depth) + Retrorenal Colon Trap</option>
-      <option value="8">Case 9: Complete Bifid / Duplex Renal Pelvis (Moiety Isolation Trap)</option>
-      <option value="9">Case 10: Solitary Kidney + Narrow Infundibula (Zero-Torque Precision Test)</option>
+    <select id="caseSelect" title="Clinical Case">
+      <option value="0">Case 1: Standard Pelvic + Lower-Pole Stone</option>
+      <option value="1">Case 2: Branched Staghorn (52° Steep Neck)</option>
+      <option value="2">Case 3: High Calyx Under 12th Rib</option>
+      <option value="3">Case 4: Supracostal Upper-Pole Staghorn</option>
+      <option value="4">Case 5: Morbid Obesity (10.4cm Depth)</option>
+      <option value="5">Case 6: Horseshoe / Malrotated Kidney</option>
+      <option value="6">Case 7: Calyceal Diverticulum (5mm Target)</option>
+      <option value="7">Case 8: Emaciated + Retrorenal Colon Trap</option>
+      <option value="8">Case 9: Complete Bifid / Duplex Pelvis</option>
+      <option value="9">Case 10: Solitary Hypermobile Kidney</option>
     </select>
 
-    <select id="calyxSelect" title="Choose Target Posterior Calyx (Point A)" style="font-weight:700;border-color:#38bdf8;">
+    <select id="calyxSelect" title="Choose Target Posterior Calyx (Point A)">
       <option value="lower_lat">Target: Lower-Lateral Post. Calyx</option>
       <option value="lower_med">Target: Lower-Medial (Sub-Apical) Calyx</option>
       <option value="middle">Target: Middle Posterior Calyx</option>
       <option value="upper">Target: Upper-Pole Compound Calyx</option>
     </select>
 
-    <div class="top-brief-strip" id="topBriefStrip">
+    <div class="top-brief-strip" id="topBriefStrip" title="Hover or check Full Manual for detailed case briefing">
       Loading case &amp; calyx briefing...
     </div>
   </div>
 
-  <!-- LINE 2: TECHNIQUE + AUTO-SOLVE CONTROLS + FULL MANUAL + FLUORO & AUDIO CONTROLS -->
+  <!-- LINE 2: TECHNIQUE + AUTO-SOLVE + EXAM MODE + MANUAL + FLUORO CONTROLS -->
   <div class="header-row-2">
     <select id="coachModeSelect" title="Technique Workflow Coach">
-      <option value="hybrid">Technique: Hybrid (0° Line + 30° Bull's Eye + 0° Depth)</option>
-      <option value="triangulation">Technique: Classic Biplanar Triangulation (0° + 30° Ceph)</option>
-      <option value="bullseye">Technique: Pure Bull's Eye (30° Ipsilateral Coaxial)</option>
+      <option value="hybrid">Technique: Hybrid (0° Line + 30° Eye + 0° AP)</option>
+      <option value="triangulation">Technique: Biplanar Triangulation (0° + 30° Ceph)</option>
+      <option value="bullseye">Technique: Pure Bull's Eye (30° Axial)</option>
     </select>
 
     <button id="autoPlayBtn" class="auto-btn" onclick="toggleAutoSolve()">▶ Auto-Solve</button>
     <button onclick="stepAutoSolve(-1)" title="Previous Step">⏮</button>
     <button onclick="stepAutoSolve(1)" title="Next Step">⏭</button>
-    <select id="autoSpeedSelect" title="Auto-Solution Speed" style="width:72px;">
+    <select id="autoSpeedSelect" title="Auto-Solution Speed" style="width:68px;">
       <option value="0.5">0.5x Slow</option>
       <option value="1.0" selected>1.0x Calm</option>
       <option value="1.8">1.8x Fast</option>
     </select>
 
-    <button onclick="window.open('guide.html', '_blank')" style="background:#0f766e;border-color:#2dd4bf;color:#fff;font-weight:800;">
-      📖 Full Surgical Manual
+    <button id="examModeBtn" onclick="toggleExamMode()" style="border-color:#a855f7;color:#e9d5ff;font-weight:700;" title="Hides optimal coordinates, hides Cheat View, and enables Pedal LIH Mode to test yourself like a real OR exam!">
+      🎓 Exam Mode: OFF
     </button>
 
-    <div style="margin-left:auto;display:flex;align-items:center;gap:5px;">
-      <button id="soundBtn" onclick="toggleSound()">Audio Pops: OFF</button>
-      <button id="contFluoroBtn" class="active" onclick="toggleContFluoro()">Cont. Fluoro: ON</button>
+    <button onclick="window.open('guide.html', '_blank')" style="background:#0f766e;border-color:#2dd4bf;color:#fff;font-weight:800;">
+      📖 Full Manual
+    </button>
+
+    <div style="margin-left:auto;display:flex;align-items:center;gap:4px;">
+      <button id="soundBtn" onclick="toggleSound()">Audio: OFF</button>
+      <button id="contFluoroBtn" class="active" onclick="toggleContFluoro()">Fluoro: ON</button>
       <button id="pedalBtn" class="pedal" onmousedown="startPedal()" onmouseup="stopPedal()" onmouseleave="stopPedal()">
         ☢ PEDAL [SPACE]
       </button>
@@ -99,7 +82,7 @@
   <div class="col">
     <div class="card">
       <div class="card-header">
-        <span>C-ARM FLUOROSCOPY (DRAG HUB TO AIM | SCROLL WHEEL = ADVANCE NEEDLE)</span>
+        <span>C-ARM FLUOROSCOPY (DRAG = AIM | SCROLL = ADVANCE)</span>
         <span id="cArmReadout" style="color:var(--accent);font-family:monospace;">Axial: +0° | Tilt: 0°</span>
       </div>
       <div class="canvas-box">
@@ -115,24 +98,24 @@
           <button onclick="setCArm(0,0)">0° AP</button>
           <button onclick="setCArm(30,0)">30° Bull's Eye</button>
           <button onclick="setCArm(0,30)">30° Ceph</button>
-          <button id="clampBtn" class="active" onclick="toggleClamp()" title="Plastic X-ray-transparent clamp that holds the needle hub so your fingers stay out of the X-ray beam and the hub doesn't sag under gravity">
-            Radiolucent Clamp: ON
+          <button id="clampBtn" class="active" onclick="toggleClamp()" title="Radiolucent clamp prevents hub gravity sag before crossing fascia">
+            Clamp: ON
           </button>
           <button onclick="injectNeedleContrast()">Inject Contrast</button>
-          <button onclick="clearBlush()" id="clearBlushBtn" style="display:none;border-color:#f59e0b;color:#fbbf24;">Washout Blush</button>
+          <button onclick="clearBlush()" id="clearBlushBtn" style="display:none;border-color:#f59e0b;color:#fbbf24;">Washout</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- COLUMN 2: FLANK SURFACE MAP + TRAINING CHEAT VIEW (WITH CLEAR NOTE & OFF BUTTON) -->
+  <!-- COLUMN 2: FLANK SURFACE MAP + TRAINING CHEAT VIEW -->
   <div class="col">
     <div class="card" style="flex: 0.86;">
       <div class="card-header">
-        <span>PRONE FLANK MAP (CLICK CALYX = POINT A | DRAG ORANGE DOT = POINT B)</span>
+        <span>PRONE FLANK MAP (CLICK CALYX = POINT A | DRAG = POINT B)</span>
         <div style="display:flex;gap:4px;">
-          <button onclick="markPointA()" style="padding:2px 6px;font-size:10px;">1. Mark 0° Line</button>
-          <button onclick="autoTrigPointB()" style="padding:2px 6px;font-size:10px;">2. Snap Optimal Point B</button>
+          <button onclick="markPointA()" style="padding:2px 5px;font-size:9.8px;">1. Mark 0° Line</button>
+          <button id="snapOptBtn" onclick="autoTrigPointB()" style="padding:2px 5px;font-size:9.8px;">2. Snap Optimal Point B</button>
         </div>
       </div>
       <div class="canvas-box"><canvas id="skinCanvas"></canvas></div>
@@ -140,29 +123,28 @@
 
     <div class="card" style="flex: 1.14;">
       <div class="card-header">
-        <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-          <span class="cheat-tag" title="In a real operating room you do not have a live CT cross-section or Dog-Leg protractor">⚠️ TRAINING CHEAT VIEW (Not in Real OR)</span>
-          <button id="wbTab1" class="active" onclick="setWorkbench('anatomy')" style="padding:2px 6px;font-size:10px;">1. Axial CT &amp; Dog-Leg</button>
-          <button id="wbTab5" onclick="setWorkbench('compare')" style="padding:2px 6px;font-size:10px;border-color:#38bdf8;color:#7dd3fc;">2. Comparator</button>
-          <button id="wbTab2" onclick="setWorkbench('ultrasound')" style="padding:2px 6px;font-size:10px;">3. Ultrasound</button>
+        <div style="display:flex;gap:3px;flex-wrap:wrap;align-items:center;">
+          <span class="cheat-tag">⚠️ CHEAT VIEW (Not in OR)</span>
+          <button id="wbTab1" class="active" onclick="setWorkbench('anatomy')" style="padding:2px 5px;font-size:9.8px;">1. Axial CT &amp; Dog-Leg</button>
+          <button id="wbTab5" onclick="setWorkbench('compare')" style="padding:2px 5px;font-size:9.8px;border-color:#38bdf8;color:#7dd3fc;">2. Comparator</button>
+          <button id="wbTab2" onclick="setWorkbench('ultrasound')" style="padding:2px 5px;font-size:9.8px;">3. Real Ultrasound</button>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span id="tissueBadge" style="color:#94a3b8;font-family:monospace;font-size:10px;">Depth: 0 mm</span>
-          <button id="blindBtn" onclick="toggleCheatView()" style="background:#b45309;border-color:#f59e0b;color:#fff;font-weight:800;padding:2px 8px;font-size:10px;">
-            🙈 Hide Cheat View (Real OR Mode)
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span id="tissueBadge" style="color:#94a3b8;font-family:monospace;font-size:9.8px;">Depth: 0 mm</span>
+          <button id="blindBtn" onclick="toggleCheatView()" style="background:#b45309;border-color:#f59e0b;color:#fff;font-weight:800;padding:2px 7px;font-size:9.8px;">
+            🙈 Hide Cheat View
           </button>
         </div>
       </div>
       <div class="canvas-box">
         <canvas id="benchCanvas"></canvas>
-        <!-- REAL OR BLIND OVERLAY -->
         <div id="cheatBlindOverlay" class="blind-overlay">
-          <div style="font-size:14px;font-weight:900;color:#fde047;">🔒 REAL OR BLIND MODE ACTIVE (CHEAT VIEW HIDDEN)</div>
-          <p style="font-size:11.5px;color:#cbd5e1;max-width:420px;line-height:1.45;">
-            In the real operating room, you do not have a live Axial CT cross-section or Dog-Leg protractor. Rely purely on <b>C-Arm Fluoroscopy Parallax (0° AP, 30° Bull's Eye, 30° Ceph)</b> and the <b>Prone Flank Map</b>!<br>
-            <span style="color:#7dd3fc;">(This view will automatically reveal itself when you click <b>💧 Pull Stylet</b> to grade your puncture.)</span>
+          <div style="font-size:13.5px;font-weight:900;color:#fde047;">🔒 REAL OR BLIND MODE ACTIVE (CHEAT VIEW HIDDEN)</div>
+          <p style="font-size:11px;color:#cbd5e1;max-width:400px;line-height:1.42;">
+            In the real OR, you do not have a live Axial CT or Dog-Leg protractor. Rely purely on <b>C-Arm Fluoroscopy Parallax</b> and the <b>Prone Flank Map</b>!<br>
+            <span style="color:#7dd3fc;">(Auto-reveals when you click <b>💧 Pull Stylet</b>, or switch to Tab 3 for live Ultrasound!)</span>
           </p>
-          <button onclick="toggleCheatView()" style="background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;padding:6px 14px;font-weight:700;font-size:11px;margin-top:4px;">
+          <button onclick="toggleCheatView()" style="background:#1e293b;border:1px solid #38bdf8;color:#7dd3fc;padding:5px 12px;font-weight:700;font-size:10.5px;">
             👁️ Peek / Turn Cheat View Back ON
           </button>
         </div>
@@ -174,10 +156,10 @@
   <div class="sidebar">
     <div class="coach-card">
       <div class="coach-head">
-        <span style="font-size:10.8px;font-weight:800;color:var(--accent);" id="coachHeader">STEP-BY-STEP CASE GUIDE</span>
-        <button onclick="resetCase()" style="padding:1px 8px;font-size:10px;">Reset Case (0mm)</button>
+        <span style="font-size:10.5px;font-weight:800;color:var(--accent);" id="coachHeader">STEP-BY-STEP CASE GUIDE</span>
+        <button onclick="resetCase()" style="padding:1px 7px;font-size:9.8px;">Reset (0mm)</button>
       </div>
-      <div id="casePlaybookBox" style="font-size:10.3px;line-height:1.32;margin-bottom:4px;color:#cbd5e1;"></div>
+      <div id="casePlaybookBox" style="font-size:10px;line-height:1.3;margin-bottom:4px;color:#cbd5e1;"></div>
       <ul class="coach-list" id="coachList"></ul>
     </div>
 
@@ -190,7 +172,7 @@
       <span id="hapticForceVal" style="font-family:monospace;color:#94a3b8;">0.0 N</span>
     </div>
 
-    <div class="ctrl-panel visible" id="stage1Panel">
+    <div class="ctrl-panel" id="stage1Panel">
       <div class="sec-label">
         <span>C-Arm Gantry &amp; Pyelogram</span>
         <span style="color:var(--text-muted);font-weight:400;">[Q=0° | E=30°]</span>
@@ -215,37 +197,37 @@
       </div>
 
       <div class="sl-row">
-        <div class="sl-head"><span>Lateral Skin Offset L (from Point A)</span><span class="sl-val" id="vLat">3.5 cm</span></div>
+        <div class="sl-head"><span>Lateral Skin Offset L</span><span class="sl-val" id="vLat">3.5 cm</span></div>
         <input type="range" id="sLat" min="0.5" max="8.0" step="0.1" value="3.5">
-        <div class="sl-sub"><span>◄ Medial (Toward Spine)</span><span>Lateral (Toward Flank) ►</span></div>
+        <div class="sl-sub"><span>◄ Medial (Spine)</span><span>Lateral (Flank) ►</span></div>
       </div>
 
       <div class="sl-row">
         <div class="sl-head"><span>Cephalocaudal Skin Offset (CC)</span><span class="sl-val" id="vCC">-1.0 cm</span></div>
         <input type="range" id="sCC" min="-6.0" max="5.0" step="0.1" value="-1.0">
-        <div class="sl-sub"><span>◄ Caudal (- Toward Feet)</span><span>Cranial (+ Toward Head) ►</span></div>
+        <div class="sl-sub"><span>◄ Caudal (- Feet)</span><span>Cranial (+ Head) ►</span></div>
       </div>
 
       <div class="sl-row">
-        <div class="sl-head"><span>Coronal Aim Angle (Plane 1 Direction)</span><span class="sl-val" id="vCor">0.0°</span></div>
+        <div class="sl-head"><span>Coronal Aim Angle (Plane 1)</span><span class="sl-val" id="vCor">0.0°</span></div>
         <input type="range" id="sCor" min="-75" max="75" step="0.5" value="0">
-        <div class="sl-sub"><span>◄ Caudal Aim (- Down)</span><span>0° Medial</span><span>Cephalad Aim (+ Up) ►</span></div>
+        <div class="sl-sub"><span>◄ Caudal (-)</span><span>0° Medial</span><span>Cephalad (+) ►</span></div>
       </div>
 
       <div class="sl-row">
-        <div class="sl-head"><span>Needle Pitch Angle [←/→ Keys]</span><span class="sl-val" id="vPitch">22.0° (Steep)</span></div>
+        <div class="sl-head"><span>Needle Pitch Angle [←/→]</span><span class="sl-val" id="vPitch">22.0° (Steep)</span></div>
         <input type="range" id="sPitch" min="10" max="60" step="0.5" value="22.0">
-        <div class="sl-sub"><span style="color:#38bdf8;">◄ STEEPER / DEEPER (10° Vert)</span><span style="color:#fbbf24;">SHALLOWER / FLATTER (60° Horiz) ►</span></div>
+        <div class="sl-sub"><span style="color:#38bdf8;">◄ STEEPER / DEEPER</span><span style="color:#fbbf24;">SHALLOWER / FLATTER ►</span></div>
       </div>
 
       <div class="sl-row">
-        <div class="sl-head"><span>Advance Needle Depth [↑/↓ or Scroll]</span><span class="sl-val" id="vDepth">0 mm (Skin)</span></div>
+        <div class="sl-head"><span>Advance Needle Depth [↑/↓]</span><span class="sl-val" id="vDepth">0 mm (Skin)</span></div>
         <input type="range" id="sDepth" min="0" max="135" step="1" value="0">
-        <div class="sl-sub"><span>◄ Retract (0mm Skin)</span><span>Advance Deeper (135mm) ►</span></div>
+        <div class="sl-sub"><span>◄ Retract (0mm)</span><span>Advance Deeper (135mm) ►</span></div>
       </div>
 
       <button style="background:#15803d;border-color:#22c55e;font-weight:800;padding:8px;font-size:11.5px;margin-top:3px;" onclick="pullStylet()">
-        💧 PULL STYLET (TEST EFFLUX &amp; GRADE PUNCTURE)
+        💧 PULL STYLET (TEST EFFLUX &amp; GRADE)
       </button>
     </div>
   </div>
@@ -298,12 +280,13 @@
     if (typeof state === 'undefined') return;
     const ov = document.getElementById('cheatBlindOverlay');
     const b = document.getElementById('blindBtn');
-    const isHidden = state.blindMode && !state.blindRevealed;
+    // Allow Ultrasound (Tab 3) to remain visible in Real OR Mode because Ultrasound IS a real OR modality!
+    const isHidden = state.blindMode && !state.blindRevealed && state.workbench !== 'ultrasound';
     if (ov) ov.style.display = isHidden ? 'flex' : 'none';
     if (b) {
-      b.textContent = isHidden ? '👁️ Show Cheat View' : '🙈 Hide Cheat View (Real OR Mode)';
-      b.style.background = isHidden ? '#15803d' : '#b45309';
-      b.style.borderColor = isHidden ? '#22c55e' : '#f59e0b';
+      b.textContent = (state.blindMode && !state.blindRevealed) ? '👁️ Show Cheat View' : '🙈 Hide Cheat View';
+      b.style.background = (state.blindMode && !state.blindRevealed) ? '#15803d' : '#b45309';
+      b.style.borderColor = (state.blindMode && !state.blindRevealed) ? '#22c55e' : '#f59e0b';
     }
   }
   setInterval(syncCheatOverlay, 150);
