@@ -1,11 +1,10 @@
 // ============================================================================
-// FILE: renderer.js — v8.0 PRO (REAL B-MODE ULTRASOUND, 1CM BANDS & REAL TRAPS)
+// FILE: renderer.js — v8.5 REALISTIC C-ARM RADIOGRAPHIC PYELOGRAM ENGINE
 // ============================================================================
 const _origGetLiveAnatomy = window.getLiveAnatomy;
 if (typeof _origGetLiveAnatomy === 'function') {
   window.getLiveAnatomy = function () {
     const live = _origGetLiveAnatomy();
-    // Trap: Case 10 Hypermobile Kidney slides away from needle unless stiffened with Saline Distend
     if (state.caseIdx === 9 && state.depthMm > 45 && !state.hydro) {
       const ng = getNeedle3D();
       const extraPush = Math.min(7.5, (state.depthMm - 45) * 0.35);
@@ -17,6 +16,21 @@ if (typeof _origGetLiveAnatomy === 'function') {
     return live;
   };
 }
+
+// Pre-generated lightweight X-ray quantum mottle (grain) tile for 60 FPS realism
+const xrayNoiseTile = document.createElement('canvas');
+xrayNoiseTile.width = 180;
+xrayNoiseTile.height = 180;
+(function buildXrayGrain() {
+  const nCtx = xrayNoiseTile.getContext('2d');
+  const img = nCtx.createImageData(180, 180);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + (Math.random() - 0.5) * 75;
+    img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v;
+    img.data[i + 3] = 20; // Subtle authentic fluoroscopic grain
+  }
+  nCtx.putImageData(img, 0, 0);
+})();
 
 function resizeAll() {
   [fluoroCanvas, skinCanvas, benchCanvas].forEach(c => {
@@ -45,7 +59,7 @@ function loop(now) {
   resizeAll();
 
   if (liveFluoro || state.lihDirty) {
-    drawFluoroBuffer(lihCtx, lihCanvas.width, lihCanvas.height);
+    drawFluoroBuffer(lihCtx, lihCanvas.width, lihCanvas.height, liveFluoro);
     state.lihDirty = false;
   }
 
@@ -62,23 +76,25 @@ function loop(now) {
 }
 
 // ----------------------------------------------------------------------------
-// 1. C-ARM FLUOROSCOPY (PATHOLOGY TRAPS, COLONIC GAS & ANTEGRADE DIVERTICULUM)
+// 1. REALISTIC C-ARM FLUOROSCOPY (ORGANIC PYELOGRAM, SPINE, RENAL SHADOW, GRAIN)
 // ----------------------------------------------------------------------------
-function drawFluoroBuffer(ctx, w, h) {
+function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.save();
   ctx.clearRect(0, 0, w, h);
 
   const cx = w / 2, cy = h * 0.48, rad = Math.min(w, h) * 0.44, scale = rad / 74;
 
+  // Image Intensifier Circular Field & Phosphor Vignette
   ctx.beginPath();
   ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-  ctx.fillStyle = '#cfd6e0';
+  ctx.fillStyle = '#d4dbe3';
   ctx.fill();
   ctx.clip();
 
-  const vig = ctx.createRadialGradient(cx, cy, rad * 0.35, cx, cy, rad);
-  vig.addColorStop(0, 'rgba(235, 240, 246, 0.25)');
-  vig.addColorStop(1, 'rgba(62, 73, 90, 0.74)');
+  const vig = ctx.createRadialGradient(cx, cy, rad * 0.25, cx, cy, rad);
+  vig.addColorStop(0, 'rgba(242, 246, 250, 0.35)');
+  vig.addColorStop(0.72, 'rgba(148, 163, 184, 0.28)');
+  vig.addColorStop(1, 'rgba(30, 41, 59, 0.78)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
@@ -90,144 +106,298 @@ function drawFluoroBuffer(ctx, w, h) {
     return { x: cx + p.u * scale, y: cy - p.v * scale };
   };
 
-  // Spine Vertebral Bodies
-  for (let vy = -44; vy <= 44; vy += 28) {
-    const vc = proj({ x: 10, y: vy, z: 75 });
-    ctx.fillStyle = 'rgba(92, 105, 122, 0.42)';
-    ctx.fillRect(vc.x - 16 * scale, vc.y - 10 * scale, 30 * scale, 20 * scale);
-    const tp = proj({ x: 34, y: vy, z: 70 });
-    ctx.fillRect(vc.x + 14 * scale, tp.y - 3.5 * scale, 16 * scale, 7 * scale);
-  }
+  // A. SOFT-TISSUE PSOAS SHADOW (Oblique radiodense line lateral to spine)
+  const psoasTop = proj({ x: 30, y: 60, z: 78 });
+  const psoasBot = proj({ x: 52, y: -74, z: 82 });
+  const psoasMed = proj({ x: 6, y: -74, z: 78 });
+  ctx.save();
+  ctx.filter = `blur(${Math.max(2, scale * 1.5)}px)`;
+  ctx.beginPath();
+  ctx.moveTo(psoasMed.x, psoasTop.y);
+  ctx.lineTo(psoasTop.x, psoasTop.y);
+  ctx.lineTo(psoasBot.x, psoasBot.y);
+  ctx.lineTo(psoasMed.x, psoasBot.y);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.14)';
+  ctx.fill();
 
-  // Radiolucent Colonic Gas Bubbles (Haustra)
+  // B. SOFT-TISSUE BEAN-SHAPED RENAL PARENCHYMA SILHOUETTE (Moves with Respiration!)
+  const pKidC = proj({ x: c.pelvis.x + 15, y: c.pelvis.y + 4, z: c.pelvis.z - 8 });
+  ctx.save();
+  ctx.translate(pKidC.x, pKidC.y);
+  ctx.rotate((c.stoneType === 'horseshoe' ? 0.16 : -0.14));
+  ctx.beginPath();
+  // Organic bean contour (convex lateral cortex, concave medial hilum)
+  ctx.moveTo(-14 * scale, -44 * scale);
+  ctx.bezierCurveTo(26 * scale, -54 * scale, 42 * scale, -22 * scale, 36 * scale, 6 * scale);
+  ctx.bezierCurveTo(32 * scale, 38 * scale, 12 * scale, 52 * scale, -14 * scale, 40 * scale);
+  ctx.bezierCurveTo(-24 * scale, 32 * scale, -14 * scale, 14 * scale, -18 * scale, 0);
+  ctx.bezierCurveTo(-14 * scale, -14 * scale, -24 * scale, -34 * scale, -14 * scale, -44 * scale);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.22)';
+  ctx.fill();
+  ctx.lineWidth = 1.6 * scale;
+  ctx.strokeStyle = 'rgba(51, 65, 85, 0.22)';
+  ctx.stroke();
+  ctx.restore();
+
+  // Case 6: Horseshoe Kidney Midline Parenchymal Isthmus
+  if (c.stoneType === 'horseshoe') {
+    const isth1 = proj({ x: 8, y: c.pelvis.y - 18, z: 82 });
+    const isth2 = proj({ x: c.pelvis.x + 14, y: c.pelvis.y - 14, z: 76 });
+    ctx.beginPath(); ctx.moveTo(isth1.x, isth1.y); ctx.lineTo(isth2.x, isth2.y);
+    ctx.lineWidth = 20 * scale; ctx.strokeStyle = 'rgba(71, 85, 105, 0.26)'; ctx.lineCap = 'round'; ctx.stroke();
+  }
+  ctx.restore(); // End soft-tissue blur
+
+  // C. ANATOMICAL LUMBAR SPINE (Hourglass Vertebrae + Pedicle "Owl Eyes" + Processes)
+  ctx.save();
+  for (let vy = -52; vy <= 52; vy += 26) {
+    const vc = proj({ x: 10, y: vy, z: 75 });
+    const tp = proj({ x: 38, y: vy + 1, z: 72 });
+    const vw = 16 * scale, vh = 10.5 * scale;
+
+    // Lateral Transverse Process (tapered cortical bone)
+    ctx.beginPath();
+    ctx.moveTo(vc.x + vw * 0.7, vc.y - 3.2 * scale);
+    ctx.quadraticCurveTo(tp.x, tp.y - 2.6 * scale, tp.x + 5 * scale, tp.y);
+    ctx.quadraticCurveTo(tp.x, tp.y + 3.2 * scale, vc.x + vw * 0.7, vc.y + 3.8 * scale);
+    ctx.fillStyle = 'rgba(90, 102, 118, 0.34)';
+    ctx.fill();
+
+    // Hourglass Vertebral Body
+    ctx.beginPath();
+    ctx.moveTo(vc.x - vw, vc.y - vh);
+    ctx.quadraticCurveTo(vc.x, vc.y - vh * 0.9, vc.x + vw, vc.y - vh);
+    ctx.quadraticCurveTo(vc.x + vw * 0.85, vc.y, vc.x + vw, vc.y + vh);
+    ctx.quadraticCurveTo(vc.x, vc.y + vh * 0.9, vc.x - vw, vc.y + vh);
+    ctx.quadraticCurveTo(vc.x - vw * 0.85, vc.y, vc.x - vw, vc.y - vh);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(84, 96, 112, 0.36)';
+    ctx.fill();
+    ctx.lineWidth = 1.4 * scale;
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.38)';
+    ctx.stroke();
+
+    // Pedicle "Owl Eye" Cortical Ring + Central Spinous Process
+    ctx.beginPath();
+    ctx.ellipse(vc.x + vw * 0.55, vc.y - 1.5 * scale, 3.2 * scale, 4.6 * scale, 0.1, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)'; ctx.lineWidth = 1.5 * scale; ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(vc.x, vc.y + 1.5 * scale, 2.0 * scale, 5.0 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.35)'; ctx.fill();
+  }
+  ctx.restore();
+
+  // D. RADIOLUCENT COLONIC GAS HAUSTRATION (Soft Radiographic Bowel Gas)
   const isRetroColon = c.stoneType === 'retrorenal_colon';
   const colX = isRetroColon ? 104 : (state.caseIdx === 4 ? 148 : 132);
   const colZ = isRetroColon ? 38 : (state.caseIdx === 4 ? 80 : 58);
   const haustra = [
-    { dy: -38, rx: 11, ry: 8 }, { dy: -24, rx: 13, ry: 9 },
-    { dy: -9,  rx: 12, ry: 8.5 }, { dy: 6, rx: 11, ry: 8 }, { dy: 20, rx: 10, ry: 7 }
+    { dy: -38, rx: 12, ry: 8.5 }, { dy: -23, rx: 14, ry: 9.5 },
+    { dy: -8,  rx: 13, ry: 8.8 }, { dy: 7, rx: 11.5, ry: 8 }, { dy: 21, rx: 10.5, ry: 7.5 }
   ];
   ctx.save();
   haustra.forEach(hb => {
-    const pc = proj({ x: colX + Math.sin(hb.dy) * 2, y: hb.dy, z: colZ });
-    ctx.beginPath();
-    ctx.ellipse(pc.x, pc.y, hb.rx * scale, hb.ry * scale, -0.1, 0, Math.PI * 2);
-    ctx.fillStyle = isRetroColon ? 'rgba(248, 250, 252, 0.48)' : 'rgba(241, 245, 249, 0.30)';
-    ctx.fill();
-    ctx.lineWidth = 1.2 * scale;
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.38)';
-    ctx.stroke();
+    const pc = proj({ x: colX + Math.sin(hb.dy * 0.3) * 2.5, y: hb.dy, z: colZ });
+    const g = ctx.createRadialGradient(pc.x, pc.y, 1, pc.x, pc.y, hb.rx * scale);
+    g.addColorStop(0, isRetroColon ? 'rgba(255, 255, 255, 0.62)' : 'rgba(248, 250, 252, 0.42)');
+    g.addColorStop(0.75, isRetroColon ? 'rgba(241, 245, 249, 0.32)' : 'rgba(241, 245, 249, 0.18)');
+    g.addColorStop(1, 'rgba(148, 163, 184, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(pc.x, pc.y, hb.rx * scale, hb.ry * scale, -0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)'; ctx.lineWidth = 1.0 * scale; ctx.stroke();
   });
   if (isRetroColon) {
-    const pLbl = proj({ x: colX, y: -48, z: colZ });
-    ctx.fillStyle = 'rgba(71, 85, 105, 0.78)';
-    ctx.font = `bold ${Math.max(9, Math.round(scale * 3.1))}px sans-serif`;
+    const pLbl = proj({ x: colX, y: -49, z: colZ });
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.78)';
+    ctx.font = `bold ${Math.max(9, Math.round(scale * 3.0))}px sans-serif`;
     ctx.fillText('Colon Gas', pLbl.x - 16 * scale, pLbl.y);
   }
   ctx.restore();
 
-  // Case 6: Horseshoe Kidney Midline Isthmus
-  if (c.stoneType === 'horseshoe') {
-    const isth1 = proj({ x: 12, y: -24, z: 82 });
-    const isth2 = proj({ x: 66, y: -18, z: 76 });
-    ctx.beginPath(); ctx.moveTo(isth1.x, isth1.y); ctx.lineTo(isth2.x, isth2.y);
-    ctx.lineWidth = 22 * scale; ctx.strokeStyle = 'rgba(100, 116, 139, 0.28)'; ctx.lineCap = 'round'; ctx.stroke();
-  }
-
+  // E. CORTICAL 11TH & 12TH RIBS (Soft marrow core + denser upper/lower cortical edges)
   const drawRib = (ry, lbl) => {
-    const r1 = proj({ x: 26, y: ry + 14, z: 18 });
+    const r1 = proj({ x: 24, y: ry + 14.5, z: 18 });
     const r2 = proj({ x: 74, y: ry + 4, z: 18 });
     const r3 = proj({ x: 118, y: ry - 5, z: 22 });
+    ctx.save();
+    ctx.lineCap = 'round';
+    // Soft outer cortical bone shadow
     ctx.beginPath(); ctx.moveTo(r1.x, r1.y); ctx.quadraticCurveTo(r2.x, r2.y, r3.x, r3.y);
-    ctx.lineWidth = 8.5 * scale; ctx.strokeStyle = 'rgba(82, 94, 110, 0.54)'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.lineWidth = 8.6 * scale; ctx.strokeStyle = 'rgba(71, 85, 105, 0.44)'; ctx.stroke();
+    // Lighter trabecular marrow center (gives authentic double-cortex rib look!)
+    ctx.beginPath(); ctx.moveTo(r1.x, r1.y); ctx.quadraticCurveTo(r2.x, r2.y, r3.x, r3.y);
+    ctx.lineWidth = 5.2 * scale; ctx.strokeStyle = 'rgba(160, 174, 192, 0.30)'; ctx.stroke();
     ctx.fillStyle = '#334155';
-    ctx.font = `bold ${Math.max(10, Math.round(scale * 3.8))}px sans-serif`;
-    ctx.fillText(lbl, r3.x - 16 * scale, r3.y - 6 * scale);
+    ctx.font = `bold ${Math.max(9.5, Math.round(scale * 3.4))}px sans-serif`;
+    ctx.fillText(lbl, r3.x - 18 * scale, r3.y - 6 * scale);
+    ctx.restore();
   };
   drawRib(c.rib12Y, '12th Rib');
   drawRib(c.rib12Y + 28, '11th Rib');
 
-  const u1 = proj({ x: c.pelvis.x - 12, y: -72, z: c.pelvis.z });
-  const u2 = proj(c.pelvis);
-  ctx.beginPath(); ctx.moveTo(u1.x, u1.y);
-  ctx.quadraticCurveTo(u1.x + (c.stoneType === 'horseshoe' ? 18 : 7) * scale, (u1.y + u2.y) / 2, u2.x, u2.y);
-  ctx.lineWidth = 2.2 * scale; ctx.strokeStyle = '#1e293b'; ctx.stroke();
-
+  // F. URETER + 5Fr RADIOPAQUE URETERAL ACCESS CATHETER
   const pPel = proj(c.pelvis);
-  const drawCalyx = (cal, isPost, isSelectedTarget) => {
-    const pCal = proj(cal);
-    const nw = ((cal.neckW || 8) + (state.hydro ? 1.0 : 0)) * scale;
-    const cr = (cal.cupR || 7.5) * scale;
+  const pUPJ = proj({ x: c.pelvis.x - 6, y: c.pelvis.y - 16, z: c.pelvis.z + 2 });
+  const u1 = proj({ x: c.pelvis.x - 11, y: -74, z: c.pelvis.z });
+  ctx.save();
+  // Opacified ureter lumen
+  ctx.beginPath();
+  ctx.moveTo(u1.x, u1.y);
+  ctx.quadraticCurveTo(u1.x + (c.stoneType === 'horseshoe' ? 18 : 6) * scale, (u1.y + pUPJ.y) / 2, pUPJ.x, pUPJ.y);
+  ctx.lineWidth = (state.hydro ? 4.2 : 3.2) * scale;
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.58)';
+  ctx.stroke();
+  // Crisp thin 5 Fr Open-End Ureteral Catheter ascending into the renal pelvis!
+  ctx.beginPath();
+  ctx.moveTo(u1.x, u1.y);
+  ctx.quadraticCurveTo(u1.x + (c.stoneType === 'horseshoe' ? 18 : 6) * scale, (u1.y + pUPJ.y) / 2, pUPJ.x, pUPJ.y);
+  ctx.lineTo(pPel.x + 2 * scale, pPel.y + 2 * scale);
+  ctx.lineWidth = 1.15 * scale;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.stroke();
+  ctx.restore();
 
-    // Case 7 Trap: Sealed diverticulum NEVER fills with retrograde Saline Distend—only antegrade needle Inject Contrast!
+  // G. ORGANIC RETROGRADE PYELOGRAM (FUNNEL PELVIS + TAPERED INFUNDIBULA + TULIP CALYCES)
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.35)';
+  ctx.shadowBlur = Math.max(2, scale * 1.4);
+
+  const drawOrganicCalyx = (cal, isPost, isSelectedTarget) => {
     if (cal.isDiverticulum && !state.diverticulumOpacified) return;
 
-    // Case 5 Trap: Dependent Anterior Calyx pools denser contrast in prone position to test Air-Pyelogram differentiation!
-    const antOpacity = (state.caseIdx === 4 && !isPost) ? 0.72 : 0.52;
+    const pCal = proj(cal);
+    const pOrigin = (c.stoneType === 'bifid' && cal.y < 0)
+      ? proj({ x: c.pelvis.x - 4, y: -18, z: c.pelvis.z })
+      : pPel;
 
-    ctx.beginPath();
-    if (c.stoneType === 'bifid' && cal.y < 0) {
-      const pLowJunction = proj({ x: c.pelvis.x - 4, y: -18, z: c.pelvis.z });
-      ctx.moveTo(pLowJunction.x, pLowJunction.y);
-    } else {
-      ctx.moveTo(pPel.x, pPel.y);
-    }
-    ctx.lineTo(pCal.x, pCal.y);
-    ctx.lineWidth = nw;
-    ctx.strokeStyle = isPost ? 'rgba(24, 34, 50, 0.82)' : `rgba(38, 50, 68, ${antOpacity})`;
-    ctx.lineCap = 'round';
-    ctx.stroke();
+    const dx = pCal.x - pOrigin.x, dy = pCal.y - pOrigin.y;
+    const distPx = Math.hypot(dx, dy) || 1;
+    const ang = Math.atan2(dy, dx);
 
-    const ang = Math.atan2(pCal.y - pPel.y, pCal.x - pPel.x);
+    // Measure how "end-on" we are looking at this calyx (0 = side-on tulip, 1 = coaxial Bull's Eye ring!)
+    const viewAxisDiff = Math.abs(state.cArmAx - (isPost ? cal.axialDeg : -30));
+    const endOnFactor = Math.max(0, 1 - viewAxisDiff / 24);
+
+    const nw = ((cal.neckW || 8) * 0.65 + (state.hydro ? 1.1 : 0)) * scale;
+    const cr = (cal.cupR || 7.5) * scale;
+    const antOpacity = (state.caseIdx === 4 && !isPost) ? 0.68 : 0.44;
+    const fillCol = isPost ? 'rgba(20, 29, 44, 0.84)' : `rgba(42, 55, 74, ${antOpacity})`;
+
+    // 1. Tapered Organic Infundibular Stem (narrower in mid-neck, flaring smoothly into pelvis & cup!)
     ctx.save();
-    ctx.translate(pCal.x, pCal.y);
+    ctx.translate(pOrigin.x, pOrigin.y);
     ctx.rotate(ang);
-    const dimple = isSelectedTarget ? d.dimpleFactor : 0;
-    ctx.scale(1 - dimple * 0.25, 1 + dimple * 0.14);
+    const neckStartW = nw * 0.85;
+    const neckMidW = nw * 0.48;
+    const neckEndW = nw * 0.72;
 
     ctx.beginPath();
-    ctx.arc(0, 0, cr, -Math.PI * 0.78, Math.PI * 0.78);
-    ctx.lineWidth = cr * 0.82;
-    ctx.strokeStyle = isPost ? 'rgba(18, 26, 40, 0.90)' : `rgba(34, 46, 64, ${antOpacity + 0.05})`;
-    ctx.stroke();
+    ctx.moveTo(0, -neckStartW);
+    ctx.quadraticCurveTo(distPx * 0.48, -neckMidW, distPx - cr * 0.45, -neckEndW);
+    ctx.lineTo(distPx - cr * 0.45, neckEndW);
+    ctx.quadraticCurveTo(distPx * 0.48, neckMidW, 0, neckStartW);
+    ctx.closePath();
+    ctx.fillStyle = fillCol;
+    ctx.fill();
 
+    // 2. Concave "Wine-Glass / Tulip" Calyceal Cup & Forniceal Horns (morphs to end-on ring!)
+    ctx.translate(distPx, 0);
+    const dimple = isSelectedTarget ? d.dimpleFactor : 0;
+    ctx.scale(1 - dimple * 0.24, 1 + dimple * 0.14);
+
+    if (endOnFactor > 0.55 && isPost) {
+      // End-On Coaxial Radiographic Cup Ring (Classic Bull's Eye Target Profile!)
+      const cupRad = cr * (0.95 + (state.hydro ? 0.08 : 0));
+      ctx.beginPath();
+      ctx.arc(0, 0, cupRad, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(18, 26, 40, 0.86)';
+      ctx.fill();
+      // Slightly lighter central papillary indentation (becomes fuller/rounder when hydro-distended)
+      ctx.beginPath();
+      ctx.arc(0, 0, cupRad * (state.hydro ? 0.45 : 0.56), 0, Math.PI * 2);
+      ctx.fillStyle = state.hydro ? 'rgba(55, 70, 90, 0.55)' : 'rgba(110, 126, 148, 0.48)';
+      ctx.fill();
+    } else {
+      // Side-On Concave Chalice / Tulip Cup with crisp Forniceal Horns cradling the convex papilla!
+      const cupW = cr * 1.15;
+      const hornReach = cr * (state.hydro ? 0.65 : 0.92); // Saline Distend blunts/clubs the sharp forniceal horns!
+      const papillaIndent = cr * (state.hydro ? 0.12 : -0.18); // Hydronephrosis flattens the papillary concavity!
+
+      ctx.beginPath();
+      ctx.moveTo(-cr * 0.55, -neckEndW);
+      // Upper forniceal horn
+      ctx.bezierCurveTo(cr * 0.1, -cupW * 1.15, hornReach * 0.9, -cupW * 1.05, hornReach, -cupW * 0.72);
+      // Concave papillary cup face (indented by the renal papilla!)
+      ctx.quadraticCurveTo(papillaIndent, 0, hornReach, cupW * 0.72);
+      // Lower forniceal horn
+      ctx.bezierCurveTo(hornReach * 0.9, cupW * 1.05, cr * 0.1, cupW * 1.15, -cr * 0.55, neckEndW);
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+
+      // Subtle denser forniceal margin rim
+      ctx.lineWidth = 1.2 * scale;
+      ctx.strokeStyle = isPost ? 'rgba(12, 18, 30, 0.75)' : 'rgba(30, 41, 59, 0.35)';
+      ctx.stroke();
+    }
+
+    // Subtle Target Selection Ring (hidden in Exam Mode)
     if (isSelectedTarget && !state.examMode) {
       ctx.beginPath();
-      ctx.arc(0, 0, cr + 2.2 * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(2, 132, 199, 0.52)';
-      ctx.lineWidth = 1.3;
+      ctx.arc(0, 0, cr + 2.6 * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.restore();
 
-    // 5mL Air Bolus floats ONLY to POSTERIOR calyces!
+    // 5mL Air Bolus: Bright radiolucent air bubble floating ONLY into POSTERIOR calyces!
     if (state.airBolus && isPost) {
-      ctx.beginPath();
-      ctx.arc(pCal.x, pCal.y, cr * 0.65, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.90)';
-      ctx.fill();
-      ctx.lineWidth = 1.2; ctx.strokeStyle = '#334155'; ctx.stroke();
+      const airR = cr * 0.68;
+      const ag = ctx.createRadialGradient(pCal.x, pCal.y, 1, pCal.x, pCal.y, airR);
+      ag.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      ag.addColorStop(0.75, 'rgba(241, 245, 249, 0.80)');
+      ag.addColorStop(1, 'rgba(203, 213, 225, 0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath(); ctx.arc(pCal.x, pCal.y, airR, 0, Math.PI * 2); ctx.fill();
     }
   };
 
+  // Draw Anterior Calyx first, then Organic Funnel-Shaped Renal Pelvis, then Posterior Calyces
+  drawOrganicCalyx(c.antCalyx, false, false);
+
+  // Funnel-Shaped Organic Renal Pelvis (tapers gracefully down into the UPJ)
+  const pRad = ((c.stoneType === 'bifid' ? 9.5 : 13.0) + (state.hydro ? 2.2 : 0)) * scale;
   ctx.beginPath();
-  ctx.arc(pPel.x, pPel.y, ((c.stoneType === 'bifid' ? 8.5 : 11.5) + (state.hydro ? 1.5 : 0)) * scale, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(22, 32, 48, 0.86)';
+  ctx.moveTo(pPel.x - pRad * 0.55, pPel.y - pRad * 0.85);
+  ctx.bezierCurveTo(pPel.x + pRad * 0.95, pPel.y - pRad * 1.05, pPel.x + pRad * 1.1, pPel.y + pRad * 0.75, pPel.x + pRad * 0.25, pPel.y + pRad * 1.0);
+  ctx.quadraticCurveTo(pUPJ.x + 2 * scale, pUPJ.y, pUPJ.x - 1 * scale, pUPJ.y);
+  ctx.quadraticCurveTo(pPel.x - pRad * 0.95, pPel.y + pRad * 0.25, pPel.x - pRad * 0.55, pPel.y - pRad * 0.85);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(20, 29, 44, 0.84)';
   ctx.fill();
 
-  drawCalyx(c.antCalyx, false, false);
   for (const k of Object.keys(c.calyces)) {
-    drawCalyx(c.calyces[k], true, k === state.targetKey);
+    drawOrganicCalyx(c.calyces[k], true, k === state.targetKey);
   }
+  ctx.restore(); // End pyelogram blur
 
-  // Draw Calculi (Keeping the target papillary center uncovered except Case 7 stone-guided diverticulum)
-  const drawStone = (pt, r) => {
+  // H. ORGANIC RADIOPAQUE CALCULI & CORAL STAGHORN CASTS
+  const drawOrganicStone = (pt, r) => {
     const s = proj(pt);
+    const sg = ctx.createRadialGradient(s.x - r * 0.2 * scale, s.y - r * 0.2 * scale, r * 0.1 * scale, s.x, s.y, r * scale);
+    sg.addColorStop(0, 'rgba(6, 10, 18, 0.96)');
+    sg.addColorStop(0.75, 'rgba(15, 23, 36, 0.90)');
+    sg.addColorStop(1, 'rgba(30, 41, 59, 0.35)');
     ctx.beginPath();
-    ctx.ellipse(s.x, s.y, r * scale, r * 0.82 * scale, 0.3, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(10, 14, 22, 0.94)';
+    ctx.ellipse(s.x, s.y, r * scale, r * 0.82 * scale, 0.35, 0, Math.PI * 2);
+    ctx.fillStyle = sg;
     ctx.fill();
-    ctx.lineWidth = 1.0; ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)'; ctx.stroke();
   };
 
   if (c.stoneType === 'staghorn' || c.stoneType === 'upper_staghorn') {
@@ -235,38 +405,58 @@ function drawFluoroBuffer(ctx, w, h) {
     keys.forEach(k => {
       if (!c.calyces[k]) return;
       const cal = c.calyces[k];
-      const branchEnd = {
+      const bEnd = proj({
         x: c.pelvis.x + (cal.x - c.pelvis.x) * 0.58,
         y: c.pelvis.y + (cal.y - c.pelvis.y) * 0.58,
         z: c.pelvis.z + (cal.z - c.pelvis.z) * 0.58
-      };
-      const pBEnd = proj(branchEnd);
-      ctx.beginPath(); ctx.moveTo(pPel.x, pPel.y); ctx.lineTo(pBEnd.x, pBEnd.y);
-      ctx.lineWidth = 6.2 * scale; ctx.strokeStyle = 'rgba(10, 15, 24, 0.94)'; ctx.lineCap = 'round'; ctx.stroke();
+      });
+      ctx.beginPath(); ctx.moveTo(pPel.x, pPel.y); ctx.lineTo(bEnd.x, bEnd.y);
+      ctx.lineWidth = 5.8 * scale; ctx.strokeStyle = 'rgba(8, 12, 22, 0.92)'; ctx.lineCap = 'round'; ctx.stroke();
     });
-    drawStone(c.pelvis, 8.8);
+    drawOrganicStone(c.pelvis, 9.2);
   } else if (c.stoneType === 'diverticulum') {
-    drawStone(c.calyces.middle, 4.2);
+    drawOrganicStone(c.calyces.middle, 4.4);
   } else {
-    drawStone(c.pelvis, 8.0);
+    drawOrganicStone(c.pelvis, 8.2);
   }
 
+  // Extravasation Blush Clouds
   state.blushClouds.forEach(bl => {
     const pb = proj(bl);
     const g = ctx.createRadialGradient(pb.x, pb.y, 2, pb.x, pb.y, bl.r * scale);
-    g.addColorStop(0, 'rgba(15, 23, 42, 0.88)');
-    g.addColorStop(0.6, 'rgba(30, 41, 59, 0.65)');
+    g.addColorStop(0, 'rgba(15, 23, 42, 0.86)');
+    g.addColorStop(0.6, 'rgba(30, 41, 59, 0.58)');
     g.addColorStop(1, 'rgba(30, 41, 59, 0)');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(pb.x, pb.y, bl.r * scale, 0, Math.PI * 2); ctx.fill();
   });
 
+  // I. REALISTIC 18G CHIBA NEEDLE & HOLLOW RADIOPAQUE LUER-LOCK HUB
   const ng = getNeedle3D();
   const pTip = proj(ng.tip), pHub = proj(ng.hub);
+
+  ctx.save();
   ctx.beginPath(); ctx.moveTo(pHub.x, pHub.y); ctx.lineTo(pTip.x, pTip.y);
-  ctx.lineWidth = 2.3 * scale; ctx.strokeStyle = '#090d14'; ctx.stroke();
-  ctx.beginPath(); ctx.arc(pHub.x, pHub.y, 5.5 * scale, 0, Math.PI * 2);
-  ctx.lineWidth = 2.2 * scale; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+  ctx.lineWidth = 2.0 * scale; ctx.strokeStyle = '#06090f'; ctx.lineCap = 'round'; ctx.stroke();
+  // Crisp beveled needle tip glint
+  ctx.beginPath(); ctx.arc(pTip.x, pTip.y, 1.3 * scale, 0, Math.PI * 2);
+  ctx.fillStyle = '#000'; ctx.fill();
+  // Radiopaque metallic Luer-lock hub (outer collar + inner hollow lumen ring)
+  ctx.beginPath(); ctx.arc(pHub.x, pHub.y, 5.2 * scale, 0, Math.PI * 2);
+  ctx.lineWidth = 2.4 * scale; ctx.strokeStyle = '#090d14'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(pHub.x, pHub.y, 2.2 * scale, 0, Math.PI * 2);
+  ctx.lineWidth = 1.0 * scale; ctx.strokeStyle = 'rgba(203, 213, 225, 0.7)'; ctx.stroke();
+  ctx.restore();
+
+  // J. FLUOROSCOPIC X-RAY QUANTUM MOTTLE (LIVE SCINTILLATION vs FROZEN LIH!)
+  ctx.save();
+  const pat = ctx.createPattern(xrayNoiseTile, 'repeat');
+  const jitterX = isLive ? Math.floor(Math.random() * 180) : 0;
+  const jitterY = isLive ? Math.floor(Math.random() * 180) : 0;
+  ctx.translate(jitterX, jitterY);
+  ctx.fillStyle = pat;
+  ctx.fillRect(-jitterX, -jitterY, w, h);
+  ctx.restore();
 
   ctx.restore();
 }
@@ -287,7 +477,7 @@ function drawFluoroHUD(ctx, w, h, isLive) {
 }
 
 // ----------------------------------------------------------------------------
-// 2. PRONE FLANK MAP (AUTO-SCALED BY WIDTH & HEIGHT SO CASE 2 NEVER CLIPS!)
+// 2. PRONE FLANK MAP (AUTO-SCALED BY WIDTH & HEIGHT)
 // ----------------------------------------------------------------------------
 function drawSkinSurface(ctx, w, h) {
   ctx.save();
@@ -360,7 +550,7 @@ function drawSkinSurface(ctx, w, h) {
 }
 
 // ----------------------------------------------------------------------------
-// 3A. WORKBENCH TAB 1: AXIAL CT (WITH 1CM LASER-ETCHED NEEDLE BANDS) & DOG-LEG
+// 3A. WORKBENCH TAB 1: AXIAL CT (WITH 1CM LASER-ETCHED BANDS) & DOG-LEG
 // ----------------------------------------------------------------------------
 function drawAnatomyBench(ctx, w, h) {
   ctx.save();
@@ -414,7 +604,6 @@ function drawAnatomyBench(ctx, w, h) {
   ctx.beginPath(); ctx.arc(pPost.x, pPost.y, c.targetCalyx.cupR * scale, 0, Math.PI * 2); ctx.fillStyle = '#0284c7'; ctx.fill();
   ctx.lineWidth = 1.5; ctx.strokeStyle = '#7dd3fc'; ctx.stroke();
 
-  // Planned Needle Vector (Dashed) + Live Needle Shaft with 1cm Laser-Etched Bands!
   const pEntry = toAx(ng.skinEntry.x, ng.skinEntry.z);
   const pProjEnd = toAx(ng.skinEntry.x + ng.dir.x * 115, ng.skinEntry.z + ng.dir.z * 115);
   ctx.beginPath(); ctx.moveTo(pEntry.x, pEntry.y); ctx.lineTo(pProjEnd.x, pProjEnd.y);
@@ -424,16 +613,13 @@ function drawAnatomyBench(ctx, w, h) {
   ctx.beginPath(); ctx.moveTo(pEntry.x, pEntry.y); ctx.lineTo(pTip.x, pTip.y);
   ctx.lineWidth = 3.0; ctx.strokeStyle = '#facc15'; ctx.stroke();
 
-  // 1 cm (10 mm) Laser-Etched Centimeter Markings along the 18G Chiba shaft
   for (let cm = 10; cm < state.depthMm; cm += 10) {
     const pm = toAx(ng.skinEntry.x + ng.dir.x * cm, ng.skinEntry.z + ng.dir.z * cm);
-    ctx.beginPath(); ctx.arc(pm.x, pm.y, 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#090d14'; ctx.fill();
+    ctx.beginPath(); ctx.arc(pm.x, pm.y, 1.8, 0, Math.PI * 2); ctx.fillStyle = '#090d14'; ctx.fill();
   }
 
   ctx.beginPath(); ctx.arc(pEntry.x, pEntry.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#f59e0b'; ctx.fill();
 
-  // RIGHT PANEL (37%): CORONAL DOG-LEG PROTRACTOR
   ctx.fillStyle = '#09101b'; ctx.fillRect(splitX, 0, w - splitX, h);
   ctx.beginPath(); ctx.moveTo(splitX, 0); ctx.lineTo(splitX, h); ctx.strokeStyle = '#1e2d42'; ctx.lineWidth = 1.5; ctx.stroke();
 
@@ -481,93 +667,59 @@ function drawTechniqueCompareBench(ctx, w, h) {
 }
 
 // ----------------------------------------------------------------------------
-// 3C. WORKBENCH TAB 3: TRUE REAL-TIME 3D B-MODE ULTRASOUND WITH SHADOWING!
+// 3C. WORKBENCH TAB 3: REAL-TIME 3D B-MODE ULTRASOUND WITH SHADOWING
 // ----------------------------------------------------------------------------
 function drawUltrasoundBench(ctx, w, h) {
-  ctx.save();
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#030508'; ctx.fillRect(0, 0, w, h);
+  ctx.save(); ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#030508'; ctx.fillRect(0, 0, w, h);
+  const c = getLiveAnatomy(), ng = getNeedle3D(), d = computeDiagnostics(), cal = c.targetCalyx;
+  const probeCenterX = cal.x + 12, maxDepthMm = Math.max(115, cal.z + 45);
+  const cx = w * 0.5, topY = 14, maxR = h - 22, scale = maxR / maxDepthMm;
 
-  const c = getLiveAnatomy(), ng = getNeedle3D(), d = computeDiagnostics();
-  const cal = c.targetCalyx;
-  const probeCenterX = cal.x + 12; // Curvilinear 3.5 MHz probe centered over posterior flank above kidney
-  const maxDepthMm = Math.max(115, cal.z + 45);
-  const cx = w * 0.5, topY = 14, maxR = h - 22;
-  const scale = maxR / maxDepthMm;
-
-  // Curvilinear Ultrasound Sector Cone
-  ctx.beginPath();
-  ctx.moveTo(cx, topY - 12);
-  ctx.arc(cx, topY - 12, maxR + 12, Math.PI * 0.22, Math.PI * 0.78);
-  ctx.closePath();
-  ctx.fillStyle = '#121821'; ctx.fill();
-  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.clip();
+  ctx.beginPath(); ctx.moveTo(cx, topY - 12); ctx.arc(cx, topY - 12, maxR + 12, Math.PI * 0.22, Math.PI * 0.78); ctx.closePath();
+  ctx.fillStyle = '#121821'; ctx.fill(); ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.clip();
 
   const toUS = (wx, wz) => ({ x: cx + (wx - probeCenterX) * scale, y: topY + wz * scale });
 
-  // Subcutaneous Fascial Echo Planes (Hyperechoic striated lines)
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(0, topY + 26 * scale); ctx.lineTo(w, topY + 26 * scale); ctx.stroke();
 
-  // Renal Parenchyma (Hypoechoic cortex) & Echogenic Renal Sinus Fat
   const pKid = toUS(cal.x - 6, cal.z + 10);
   ctx.beginPath(); ctx.ellipse(pKid.x, pKid.y, 38 * scale, 24 * scale, -0.25, 0, Math.PI * 2);
-  ctx.fillStyle = '#1e2733'; ctx.fill();
-  ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = '#1e2733'; ctx.fill(); ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)'; ctx.lineWidth = 1.6; ctx.stroke();
 
   const pSinus = toUS(c.pelvis.x, c.pelvis.z);
   ctx.beginPath(); ctx.ellipse(pSinus.x, pSinus.y, 18 * scale, 12 * scale, -0.2, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(203, 213, 225, 0.35)'; ctx.fill();
 
-  // Anechoic (Black) Fluid-Filled Target Calyceal Cup
   const pCal = toUS(cal.x, cal.z);
   ctx.beginPath(); ctx.arc(pCal.x, pCal.y, cal.cupR * scale, 0, Math.PI * 2);
-  ctx.fillStyle = '#040609'; ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = '#040609'; ctx.fill(); ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)'; ctx.lineWidth = 1.2; ctx.stroke();
 
-  // Hyperechoic Stone with Posterior Acoustic Shadow (Bright white crescent + pure black shadow cone!)
   const stonePt = c.stoneType === 'diverticulum' ? cal : c.pelvis;
-  const pSt = toUS(stonePt.x, stonePt.y ? stonePt.z : cal.z);
-  ctx.beginPath();
-  ctx.moveTo(pSt.x - 5 * scale, pSt.y);
-  ctx.lineTo(pSt.x + 5 * scale, pSt.y);
-  ctx.lineTo(pSt.x + 14 * scale, h);
-  ctx.lineTo(pSt.x - 14 * scale, h);
-  ctx.closePath();
+  const pSt = toUS(stonePt.x, stonePt.z);
+  ctx.beginPath(); ctx.moveTo(pSt.x - 5 * scale, pSt.y); ctx.lineTo(pSt.x + 5 * scale, pSt.y);
+  ctx.lineTo(pSt.x + 14 * scale, h); ctx.lineTo(pSt.x - 14 * scale, h); ctx.closePath();
   ctx.fillStyle = 'rgba(2, 3, 5, 0.88)'; ctx.fill();
-
   ctx.beginPath(); ctx.arc(pSt.x, pSt.y, 4.8 * scale, Math.PI * 1.1, Math.PI * 1.9);
   ctx.lineWidth = 3.2; ctx.strokeStyle = '#f8fafc'; ctx.stroke();
 
-  // 12th Rib Acoustic Shadow if Rib-Blocked (Case 3) or Supracostal
   if (cal.forceSubcostal || cal.supracostal) {
     const pRib = toUS(cal.x + 8, 18);
-    ctx.beginPath();
-    ctx.moveTo(pRib.x - 5 * scale, pRib.y);
-    ctx.lineTo(pRib.x + 5 * scale, pRib.y);
-    ctx.lineTo(pRib.x + 12 * scale, h);
-    ctx.lineTo(pRib.x - 12 * scale, h);
-    ctx.closePath();
+    ctx.beginPath(); ctx.moveTo(pRib.x - 5 * scale, pRib.y); ctx.lineTo(pRib.x + 5 * scale, pRib.y);
+    ctx.lineTo(pRib.x + 12 * scale, h); ctx.lineTo(pRib.x - 12 * scale, h); ctx.closePath();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.72)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(pRib.x, pRib.y, 4.5 * scale, Math.PI, 0);
-    ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(pRib.x, pRib.y, 4.5 * scale, Math.PI, 0); ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.5; ctx.stroke();
   }
 
-  // Real-Time 3D Needle Echogenicity (Fades if Out-of-Plane Coronal Mismatch > 10°!)
   const inPlaneAlpha = Math.max(0.15, 1.0 - d.coronalMismatch / 16);
-  const pNStart = toUS(ng.skinEntry.x, ng.skinEntry.z);
-  const pNTip = toUS(ng.tip.x, ng.tip.z);
+  const pNStart = toUS(ng.skinEntry.x, ng.skinEntry.z), pNTip = toUS(ng.tip.x, ng.tip.z);
   if (state.depthMm > 0) {
     ctx.beginPath(); ctx.moveTo(pNStart.x, pNStart.y); ctx.lineTo(pNTip.x, pNTip.y);
     ctx.lineWidth = 2.6; ctx.strokeStyle = `rgba(248, 250, 252, ${inPlaneAlpha})`; ctx.stroke();
-    // Bright hyperechoic beveled needle tip dot
     ctx.beginPath(); ctx.arc(pNTip.x, pNTip.y, 3.2, 0, Math.PI * 2);
     ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, inPlaneAlpha + 0.2)})`; ctx.fill();
   }
-
   ctx.restore();
-  // Ultrasound Depth Scale & Beam Alignment Status (Real OR Modality!)
   ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 9.5px monospace';
   ctx.fillText(`3.5 MHz CONVEX US | IN-PLANE: ${d.coronalMismatch <= 6 ? 'CRISP' : 'FADING (ALIGN CORONAL!)'}`, 10, h - 8);
 }
