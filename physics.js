@@ -1,5 +1,5 @@
 // ============================================================================
-// FILE: physics.js — v7.8 AUDITED ENGINE WITH DYNAMIC PER-CALYX/TECHNIQUE GUIDE
+// FILE: physics.js — v8.0 PRO (ALL BUG FIXES + OR EXAM MODE ENGINE)
 // ============================================================================
 const lihCanvas = document.createElement('canvas');
 const lihCtx = lihCanvas.getContext('2d');
@@ -15,6 +15,8 @@ skinCanvas.style.touchAction = 'none';
 
 state.soundOn = false;
 state.contFluoro = true;
+state.examMode = false;
+state.diverticulumOpacified = false;
 state.assistedSnapped = false;
 state.punctureAttempts = 0;
 state.fasciaAnchored = false;
@@ -79,7 +81,7 @@ function getInfundibularUnitVector(cal) {
     caseSel.innerHTML = CASES.map((c, idx) => `<option value="${idx}">${c.name}</option>`).join('');
   }
 
-  // Ensure Case 2 lower_lat has true 52° visual and mathematical slope
+  // True 52° geometry for Case 2 lower_lat
   if (CASES[1] && CASES[1].calyces && CASES[1].calyces.lower_lat) {
     CASES[1].calyces.lower_lat.x = 78;
     CASES[1].calyces.lower_lat.y = -22;
@@ -135,6 +137,35 @@ function getInfundibularUnitVector(cal) {
     autoBtn.parentNode.insertBefore(sel, autoBtn);
   }
 })();
+
+function toggleExamMode() {
+  state.examMode = !state.examMode;
+  const btn = document.getElementById('examModeBtn');
+  const snapBtn = document.getElementById('snapOptBtn');
+  if (btn) {
+    btn.textContent = `🎓 Exam Mode: ${state.examMode ? 'ON' : 'OFF'}`;
+    btn.classList.toggle('exam-on', state.examMode);
+  }
+  if (snapBtn) snapBtn.style.display = state.examMode ? 'none' : 'inline-block';
+
+  if (state.examMode) {
+    stopAutoSolve(true);
+    state.blindMode = true;
+    state.blindRevealed = false;
+    state.contFluoro = false;
+    const cfBtn = document.getElementById('contFluoroBtn');
+    if (cfBtn) { cfBtn.textContent = 'Fluoro: OFF (LIH)'; cfBtn.classList.remove('active'); }
+    // Start exam mode at a neutral calyx so user chooses the right calyx too!
+    initCase(state.caseIdx, true);
+  } else {
+    state.blindMode = false;
+    state.contFluoro = true;
+    const cfBtn = document.getElementById('contFluoroBtn');
+    if (cfBtn) { cfBtn.textContent = 'Fluoro: ON'; cfBtn.classList.add('active'); }
+    state.lihDirty = true;
+    updateDiagnosticsAndCoach();
+  }
+}
 
 function computeOptimalGeometryForTechnique(techMode) {
   const c = CASES[state.caseIdx];
@@ -198,7 +229,8 @@ function initCase(idx, keepCalyx = false) {
   state.caseIdx = idx;
   const c = CASES[idx];
   if (!keepCalyx) {
-    state.targetKey = c.defaultCalyx;
+    // In Exam Mode, always start on lower_lat so the user has to decide if another calyx is better!
+    state.targetKey = state.examMode ? 'lower_lat' : c.defaultCalyx;
     document.getElementById('calyxSelect').value = state.targetKey;
   }
   state.assistedSnapped = false;
@@ -207,12 +239,24 @@ function initCase(idx, keepCalyx = false) {
   document.getElementById('btnResp').textContent = 'Resp: Tidal';
   state.cArmAx = 0; state.cArmOb = 0;
   state.latCm = 3.5; state.ccCm = -1.0; state.corDeg = 0.0; state.pitchDeg = 22.0; state.depthMm = 0;
+
+  // Reset per-case telemetry & diverticulum opacification
+  state.fluoroSec = 0;
+  const fdEl = document.getElementById('dosePill');
+  if (fdEl) fdEl.textContent = '0.0s | 0.00 mGy';
+  state.diverticulumOpacified = false;
+  state.hydro = false;
+  state.airBolus = false;
+  document.getElementById('btnHydro').classList.remove('active');
+  document.getElementById('btnAir').classList.remove('active');
+
   state.punctureAttempts = 0; state.fasciaAnchored = false; state.pivotedDeep = false;
   state.wireAdvMm = 0; state.rodDepthMm = 0; state.sheathDepthMm = 0;
   state.visited0AP = true; state.visited30Ax = false; state.visited30Ob = false;
   state.blushClouds = [];
   document.getElementById('clearBlushBtn').style.display = 'none';
-  state.styletPulled = false; state.blindRevealed = false;
+  state.styletPulled = false;
+  state.blindRevealed = false;
   state.lihDirty = true;
   document.getElementById('narrationBanner').classList.remove('visible');
   const revModal = document.getElementById('punctureReviewModal');
@@ -223,9 +267,6 @@ function initCase(idx, keepCalyx = false) {
 
 function resetCase() { initCase(state.caseIdx, true); }
 
-// ============================================================================
-// DYNAMIC C-ARM AUTO-SOLVE & 5-STAGE WITHDRAW-REDIRECT-REINSERT DEMO ENGINE
-// ============================================================================
 function buildAutoSolutionSteps() {
   const cal = getTargetCalyxBase();
   const tech = state.coachMode;
@@ -250,117 +291,40 @@ function buildAutoSolutionSteps() {
   if (scenarioMode === 'err_shallow') {
     const shallowPitch = Math.min(55, opt.pitchDeg + 12);
     const apD = getDepthAtCalyxX(shallowPitch, opt.corDeg, opt.latCm * 10);
-    steps.push({
-      title: `ADVANCE DEEP WITH SHALLOW PITCH (${shallowPitch.toFixed(1)}°)`, techLabel: `DEMO 1: SHALLOW ERROR`, duration: 4.5,
-      target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: shallowPitch, depthMm: apD },
-      narration: `<b>Phase 1 (The 0° AP Illusion):</b> Advancing to <b>${apD} mm</b> with a Pitch that is too flat (<b>${shallowPitch.toFixed(1)}°</b> vs ideal <b>${opt.pitchDeg.toFixed(1)}°</b>). On 0° AP, the tip looks centered over the calyx, but it is actually passing superficially behind the kidney!`
-    });
-    steps.push({
-      title: `TILT C-ARM TO +30° CEPHALAD TO EXPOSE PARALLAX`, techLabel: `DEMO 1: PARALLAX DIAGNOSIS`, duration: 4.5,
-      target: { cArmAx: 0, cArmOb: 30, pitchDeg: shallowPitch, depthMm: apD },
-      narration: `<b>Phase 2 (Exposing the Error):</b> Tilting C-arm to <b>+30° Cephalad</b> elongates the needle and shows the superficial tip projecting <b>downward (caudally)</b> below the target calyx!`
-    });
-    steps.push({
-      title: `WITHDRAW NEEDLE STRAIGHT BACK TO 18 MM (KEEP ANGLE!)`, techLabel: `DEMO 1: SAFE WITHDRAWAL`, duration: 4.0,
-      target: { cArmAx: 0, cArmOb: 30, pitchDeg: shallowPitch, depthMm: 18 },
-      narration: `<b>Phase 3 (Withdraw Before Pivoting):</b> Pulling the needle straight back from <b>${apD} mm → 18 mm (Subcutaneous Fat)</b> while keeping Pitch constant (${shallowPitch.toFixed(1)}°) so we don't slice the kidney or bend the shaft at the fascia!`
-    });
-    steps.push({
-      title: `REDIRECT (STEEPEN PITCH) WHILE IN SUBCUTANEOUS FAT`, techLabel: `DEMO 1: SAFE REDIRECTION`, duration: 3.8,
-      target: { cArmAx: 0, cArmOb: 30, pitchDeg: opt.pitchDeg, depthMm: 18 },
-      narration: `<b>Phase 4 (Redirect at 18 mm):</b> Now that the tip is above the lumbodorsal fascia, we safely raise the hub to steepen Pitch from <b>${shallowPitch.toFixed(1)}° → ${opt.pitchDeg.toFixed(1)}°</b>.`
-    });
-    steps.push({
-      title: `RE-INSERT COAXIALLY INTO PAPILLA (${opt.tractDistMm} MM)`, techLabel: `DEMO 1: RE-INSERTION`, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 0, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>Phase 5 (Re-Insert &amp; Pop):</b> Advancing along the corrected <b>${opt.pitchDeg.toFixed(1)}°</b> trajectory through a fresh fascial track straight into the center of the papilla (<b>${opt.tractDistMm} mm</b>)!`
-    });
+    steps.push({ title: `ADVANCE DEEP WITH SHALLOW PITCH (${shallowPitch.toFixed(1)}°)`, techLabel: `DEMO 1: SHALLOW ERROR`, duration: 4.5, target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: shallowPitch, depthMm: apD }, narration: `<b>Phase 1 (0° AP Illusion):</b> Advancing to <b>${apD} mm</b> with Pitch too flat (<b>${shallowPitch.toFixed(1)}°</b> vs <b>${opt.pitchDeg.toFixed(1)}°</b>)—passing superficially behind the kidney!` });
+    steps.push({ title: `TILT C-ARM TO +30° CEPHALAD TO EXPOSE PARALLAX`, techLabel: `DEMO 1: PARALLAX`, duration: 4.5, target: { cArmAx: 0, cArmOb: 30, pitchDeg: shallowPitch, depthMm: apD }, narration: `<b>Phase 2:</b> On <b>+30° Cephalad</b>, the superficial tip projects <b>downward (caudally)</b> below the calyx!` });
+    steps.push({ title: `WITHDRAW STRAIGHT BACK TO 18 MM (KEEP ANGLE!)`, techLabel: `DEMO 1: WITHDRAW`, duration: 4.0, target: { cArmAx: 0, cArmOb: 30, pitchDeg: shallowPitch, depthMm: 18 }, narration: `<b>Phase 3:</b> Pulling straight back from <b>${apD} mm → 18 mm</b> without changing Pitch so we don't slice the kidney.` });
+    steps.push({ title: `REDIRECT (STEEPEN PITCH) IN SUBCUTANEOUS FAT`, techLabel: `DEMO 1: REDIRECT`, duration: 3.8, target: { cArmAx: 0, cArmOb: 30, pitchDeg: opt.pitchDeg, depthMm: 18 }, narration: `<b>Phase 4:</b> Safely steepening Pitch from <b>${shallowPitch.toFixed(1)}° → ${opt.pitchDeg.toFixed(1)}°</b> at 18 mm.` });
+    steps.push({ title: `RE-INSERT COAXIALLY INTO PAPILLA (${opt.tractDistMm} MM)`, techLabel: `DEMO 1: RE-INSERT`, duration: 4.8, target: { cArmAx: 0, cArmOb: 0, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>Phase 5:</b> Re-inserting along the corrected <b>${opt.pitchDeg.toFixed(1)}°</b> trajectory into the papilla!` });
     return finishSteps();
   }
 
   if (scenarioMode === 'err_deep') {
     const deepPitch = Math.max(12, opt.pitchDeg - 9.5);
     const apD = getDepthAtCalyxX(deepPitch, opt.corDeg, opt.latCm * 10);
-    steps.push({
-      title: `ADVANCE DEEP WITH STEEP PITCH (${deepPitch.toFixed(1)}°)`, techLabel: `DEMO 2: DEEP OVERSHOOT`, duration: 4.5,
-      target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: deepPitch, depthMm: apD },
-      narration: `<b>Phase 1 (The 0° AP Illusion):</b> Advancing to <b>${apD} mm</b> with a Pitch that is too vertical/steep (<b>${deepPitch.toFixed(1)}°</b> vs ideal <b>${opt.pitchDeg.toFixed(1)}°</b>). On 0° AP it looks centered, but it has plunged deep (anterior) to the posterior calyx!`
-    });
-    steps.push({
-      title: `TILT C-ARM TO +30° CEPHALAD TO EXPOSE PARALLAX`, techLabel: `DEMO 2: PARALLAX DIAGNOSIS`, duration: 4.5,
-      target: { cArmAx: 0, cArmOb: 30, pitchDeg: deepPitch, depthMm: apD },
-      narration: `<b>Phase 2 (Exposing the Error):</b> On <b>+30° Cephalad</b> tilt, the overly deep (anterior) needle tip projects <b>upward (cephalad)</b> above the target calyceal cup!`
-    });
-    steps.push({
-      title: `WITHDRAW NEEDLE STRAIGHT BACK TO 18 MM (KEEP ANGLE!)`, techLabel: `DEMO 2: SAFE WITHDRAWAL`, duration: 4.0,
-      target: { cArmAx: 0, cArmOb: 30, pitchDeg: deepPitch, depthMm: 18 },
-      narration: `<b>Phase 3 (Withdraw Before Pivoting):</b> Pulling straight back from <b>${apD} mm → 18 mm (Subcutaneous Fat)</b> before changing angle so the beveled tip doesn't lacerate the cortex.`
-    });
-    steps.push({
-      title: `REDIRECT (FLATTEN PITCH) WHILE IN SUBCUTANEOUS FAT`, techLabel: `DEMO 2: SAFE REDIRECTION`, duration: 3.8,
-      target: { cArmAx: 0, cArmOb: 30, pitchDeg: opt.pitchDeg, depthMm: 18 },
-      narration: `<b>Phase 4 (Redirect at 18 mm):</b> Lowering the hub in subcutaneous fat to flatten Pitch from <b>${deepPitch.toFixed(1)}° → ${opt.pitchDeg.toFixed(1)}°</b>.`
-    });
-    steps.push({
-      title: `RE-INSERT COAXIALLY INTO PAPILLA (${opt.tractDistMm} MM)`, techLabel: `DEMO 2: RE-INSERTION`, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 0, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>Phase 5 (Re-Insert &amp; Pop):</b> Advancing from <b>18 mm → ${opt.tractDistMm} mm</b> along the corrected vector dead-center into the posterior papilla!`
-    });
+    steps.push({ title: `ADVANCE DEEP WITH STEEP PITCH (${deepPitch.toFixed(1)}°)`, techLabel: `DEMO 2: DEEP OVERSHOOT`, duration: 4.5, target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: deepPitch, depthMm: apD }, narration: `<b>Phase 1:</b> Advancing to <b>${apD} mm</b> with Pitch too steep (<b>${deepPitch.toFixed(1)}°</b>)—plunging anterior to the posterior calyx!` });
+    steps.push({ title: `TILT C-ARM TO +30° CEPHALAD TO EXPOSE PARALLAX`, techLabel: `DEMO 2: PARALLAX`, duration: 4.5, target: { cArmAx: 0, cArmOb: 30, pitchDeg: deepPitch, depthMm: apD }, narration: `<b>Phase 2:</b> On <b>+30° Cephalad</b>, the deep (anterior) tip projects <b>upward (cephalad)</b> above the calyx!` });
+    steps.push({ title: `WITHDRAW STRAIGHT BACK TO 18 MM (KEEP ANGLE!)`, techLabel: `DEMO 2: WITHDRAW`, duration: 4.0, target: { cArmAx: 0, cArmOb: 30, pitchDeg: deepPitch, depthMm: 18 }, narration: `<b>Phase 3:</b> Pulling straight back to <b>18 mm (Subcutaneous Fat)</b> before changing angle.` });
+    steps.push({ title: `REDIRECT (FLATTEN PITCH) IN SUBCUTANEOUS FAT`, techLabel: `DEMO 2: REDIRECT`, duration: 3.8, target: { cArmAx: 0, cArmOb: 30, pitchDeg: opt.pitchDeg, depthMm: 18 }, narration: `<b>Phase 4:</b> Safely flattening Pitch from <b>${deepPitch.toFixed(1)}° → ${opt.pitchDeg.toFixed(1)}°</b> at 18 mm.` });
+    steps.push({ title: `RE-INSERT COAXIALLY INTO PAPILLA (${opt.tractDistMm} MM)`, techLabel: `DEMO 2: RE-INSERT`, duration: 4.8, target: { cArmAx: 0, cArmOb: 0, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>Phase 5:</b> Re-advancing to <b>${opt.tractDistMm} mm</b> into the center of the posterior papilla!` });
     return finishSteps();
   }
 
   if (scenarioMode === 'err_coronal') {
     const badCor = Math.max(-55, opt.corDeg - 26);
-    steps.push({
-      title: `ADVANCE DEEP OFF-AXIS (CORONAL DOG-LEG KINK)`, techLabel: `DEMO 3: PLANE 1 DRIFT`, duration: 4.5,
-      target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: 0.0, corDeg: badCor, pitchDeg: opt.pitchDeg, depthMm: 62 },
-      narration: `<b>Phase 1 (Off-Line Advancement):</b> Entering at <b>CC=0.0cm</b> and aiming at <b>${badCor.toFixed(1)}°</b> instead of along the <b>${opt.corDeg.toFixed(1)}°</b> infundibular axis creates a severe dog-leg kink!`
-    });
-    steps.push({
-      title: `WITHDRAW NEEDLE STRAIGHT BACK TO 15 MM`, techLabel: `DEMO 3: SAFE WITHDRAWAL`, duration: 3.8,
-      target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: 0.0, corDeg: badCor, pitchDeg: opt.pitchDeg, depthMm: 15 },
-      narration: `<b>Phase 2 (Withdraw Above Fascia):</b> Retracting straight back from <b>62 mm → 15 mm</b> to unthread the lumbodorsal fascia before changing our coronal plane.`
-    });
-    steps.push({
-      title: `REALIGN POINT B & CORONAL AIM ON 0° INFUNDIBULAR LINE`, techLabel: `DEMO 3: PLANE 1 LOCK`, duration: 4.0,
-      target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 15 },
-      narration: `<b>Phase 3 (Realign Plane 1):</b> Moving Point B onto the infundibular line (<b>CC=${opt.ccCm}cm</b>) and rotating Coronal Aim to <b>${opt.corDeg.toFixed(1)}°</b>.`
-    });
-    steps.push({
-      title: `RE-INSERT COAXIALLY DOWN INFUNDIBULAR AXIS (${opt.tractDistMm} MM)`, techLabel: `DEMO 3: RE-INSERTION`, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>Phase 4 (Coaxial Entry):</b> Re-advancing to <b>${opt.tractDistMm} mm</b> with a <b>${opt.dogLegDeg.toFixed(1)}°</b> coaxial alignment!`
-    });
+    steps.push({ title: `ADVANCE DEEP OFF-AXIS (CORONAL DOG-LEG KINK)`, techLabel: `DEMO 3: PLANE 1 DRIFT`, duration: 4.5, target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: 0.0, corDeg: badCor, pitchDeg: opt.pitchDeg, depthMm: 62 }, narration: `<b>Phase 1:</b> Entering at <b>CC=0.0cm</b> and aiming at <b>${badCor.toFixed(1)}°</b> creates a severe dog-leg kink!` });
+    steps.push({ title: `WITHDRAW STRAIGHT BACK TO 15 MM`, techLabel: `DEMO 3: WITHDRAW`, duration: 3.8, target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: 0.0, corDeg: badCor, pitchDeg: opt.pitchDeg, depthMm: 15 }, narration: `<b>Phase 2:</b> Retracting straight back from <b>62 mm → 15 mm</b> to unthread the fascia.` });
+    steps.push({ title: `REALIGN POINT B & CORONAL AIM ON 0° LINE`, techLabel: `DEMO 3: REDIRECT`, duration: 4.0, target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 15 }, narration: `<b>Phase 3:</b> Aligning Point B (<b>CC=${opt.ccCm}cm</b>) and Coronal Aim to <b>${opt.corDeg.toFixed(1)}°</b>.` });
+    steps.push({ title: `RE-INSERT COAXIALLY (${opt.tractDistMm} MM)`, techLabel: `DEMO 3: RE-INSERT`, duration: 4.8, target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>Phase 4:</b> Re-advancing to <b>${opt.tractDistMm} mm</b> with <b>${opt.dogLegDeg.toFixed(1)}°</b> alignment!` });
     return finishSteps();
   }
 
   if (scenarioMode === 'err_bullseye') {
-    const offPitch = Math.max(12, opt.pitchDeg - 10);
-    const offCor = opt.corDeg + 15;
-    steps.push({
-      title: `ADVANCE WITH HUB DRIFT (BULL'S EYE TURNS INTO A LINE)`, techLabel: `DEMO 4: COAXIAL DRIFT`, duration: 4.5,
-      target: { respMode: opt.respMode, cArmAx: opt.calyxAxDeg, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: offCor, pitchDeg: offPitch, depthMm: 52 },
-      narration: `<b>Phase 1 (Loss of Coaxial Dot):</b> On the <b>+${opt.calyxAxDeg}° Ipsilateral</b> view, advancing while the hub has drifted off-axis shows an elongated needle shaft line that misses the calyx!`
-    });
-    steps.push({
-      title: `WITHDRAW BACK TO SUBCUTANEOUS FAT (18 MM)`, techLabel: `DEMO 4: SAFE WITHDRAWAL`, duration: 3.8,
-      target: { cArmAx: opt.calyxAxDeg, cArmOb: 0, corDeg: offCor, pitchDeg: offPitch, depthMm: 18 },
-      narration: `<b>Phase 2 (Withdraw Above Fascia):</b> Pulling straight back from <b>52 mm → 18 mm</b> before pivoting the hub.`
-    });
-    steps.push({
-      title: `PIVOT HUB DIRECTLY OVER TIP (RESTORE BULL'S EYE DOT ◎)`, techLabel: `DEMO 4: COAXIAL DOT LOCK`, duration: 4.0,
-      target: { cArmAx: opt.calyxAxDeg, cArmOb: 0, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 28 },
-      narration: `<b>Phase 3 (Lock Coaxial Dot):</b> Pivoting the hub directly over the tip until the shaft collapses into a single Bull's Eye dot (<b>◎</b>), then punching into the fascia (28 mm).`
-    });
-    steps.push({
-      title: `SWING TO 0° AP & ADVANCE INTO PAPILLA (${opt.tractDistMm} MM)`, techLabel: `DEMO 4: DEPTH & POP`, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 0, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>Phase 4 (0° AP Depth Confirmation):</b> Swinging C-arm back to <b>0° AP</b> and advancing to <b>${opt.tractDistMm} mm</b> into the center of the papilla!`
-    });
+    const offPitch = Math.max(12, opt.pitchDeg - 10), offCor = opt.corDeg + 15;
+    steps.push({ title: `ADVANCE WITH HUB DRIFT (SHAFT LINE)`, techLabel: `DEMO 4: COAXIAL DRIFT`, duration: 4.5, target: { respMode: opt.respMode, cArmAx: opt.calyxAxDeg, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: offCor, pitchDeg: offPitch, depthMm: 52 }, narration: `<b>Phase 1:</b> On <b>+${opt.calyxAxDeg}° Ipsilateral</b>, hub drift turns the Bull's Eye dot into an off-target shaft line!` });
+    steps.push({ title: `WITHDRAW BACK TO 18 MM`, techLabel: `DEMO 4: WITHDRAW`, duration: 3.8, target: { cArmAx: opt.calyxAxDeg, cArmOb: 0, corDeg: offCor, pitchDeg: offPitch, depthMm: 18 }, narration: `<b>Phase 2:</b> Pulling straight back to <b>18 mm</b> before pivoting the hub.` });
+    steps.push({ title: `PIVOT HUB OVER TIP (BULL'S EYE DOT ◎)`, techLabel: `DEMO 4: LOCK DOT`, duration: 4.0, target: { cArmAx: opt.calyxAxDeg, cArmOb: 0, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 28 }, narration: `<b>Phase 3:</b> Collapsing the shaft into a single coaxial dot (<b>◎</b>) and crossing the fascia.` });
+    steps.push({ title: `SWING TO 0° AP & ENTER PAPILLA (${opt.tractDistMm} MM)`, techLabel: `DEMO 4: DEPTH & POP`, duration: 4.8, target: { cArmAx: 0, cArmOb: 0, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>Phase 4:</b> Advancing to <b>${opt.tractDistMm} mm</b> into the center of the papilla!` });
     return finishSteps();
   }
 
@@ -368,68 +332,25 @@ function buildAutoSolutionSteps() {
     (Math.abs(state.pitchDeg - opt.pitchDeg) > 2.5 || Math.abs(state.corDeg - opt.corDeg) > 4.5 || Math.hypot(state.latCm - opt.latCm, state.ccCm - opt.ccCm) > 0.5);
 
   if (userHasDeepError) {
-    steps.push({
-      title: `WITHDRAW YOUR NEEDLE BACK TO SUBCUTANEOUS FAT (18 MM)`, techLabel: `SMART RECOVERY: WITHDRAW`, duration: 4.0,
-      target: { cArmAx: state.cArmAx, cArmOb: state.cArmOb, latCm: state.latCm, ccCm: state.ccCm, corDeg: state.corDeg, pitchDeg: state.pitchDeg, depthMm: 18 },
-      narration: `<b>Step 1 (Safe Withdrawal):</b> Your needle was at <b>${Math.round(state.depthMm)} mm</b> off-target. Pulling straight back to <b>18 mm (Subcutaneous Fat)</b> before changing angle!`
-    });
-    steps.push({
-      title: `REDIRECT TO OPTIMAL ANGLE WHILE AT 18 MM`, techLabel: `SMART RECOVERY: REDIRECT`, duration: 4.2,
-      target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 18 },
-      narration: `<b>Step 2 (Redirect Above Fascia):</b> Adjusting Point B to <b>L=${opt.latCm}cm, CC=${opt.ccCm}cm</b>, Coronal Aim to <b>${opt.corDeg}°</b>, and Pitch to <b>${opt.pitchDeg}°</b>.`
-    });
+    steps.push({ title: `WITHDRAW NEEDLE TO 18 MM`, techLabel: `SMART RECOVERY`, duration: 4.0, target: { cArmAx: state.cArmAx, cArmOb: state.cArmOb, latCm: state.latCm, ccCm: state.ccCm, corDeg: state.corDeg, pitchDeg: state.pitchDeg, depthMm: 18 }, narration: `Pulling straight back from <b>${Math.round(state.depthMm)} mm → 18 mm</b> before redirecting!` });
+    steps.push({ title: `REDIRECT AT 18 MM`, techLabel: `SMART RECOVERY`, duration: 4.2, target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 18 }, narration: `Aligning Point B (<b>L=${opt.latCm}cm, CC=${opt.ccCm}cm</b>), Coronal <b>${opt.corDeg}°</b>, Pitch <b>${opt.pitchDeg}°</b>.` });
   }
 
   if (tech === 'hybrid') {
     if (!userHasDeepError) {
-      steps.push({
-        title: `0° AP VIEW: MARK INFUNDIBULAR LINE & POINT B`, techLabel: techTitle, duration: 4.5,
-        target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 3 },
-        narration: `<b>0° AP View:</b> Locking <b>${opt.respMode === 'exp' ? 'Exp Hold' : 'Insp Hold'}</b> and aligning Point B (<b>L=${opt.latCm}cm, CC=${opt.ccCm >= 0 ? '+' : ''}${opt.ccCm}cm</b>) along the <b>${opt.corDeg}°</b> infundibular axis.`
-      });
+      steps.push({ title: `0° AP VIEW: INFUNDIBULAR LINE & POINT B`, techLabel: techTitle, duration: 4.5, target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: 3 }, narration: `<b>0° AP View:</b> Locking <b>${opt.respMode === 'exp' ? 'Exp Hold' : 'Insp Hold'}</b> and aligning Point B (<b>L=${opt.latCm}cm, CC=${opt.ccCm >= 0 ? '+' : ''}${opt.ccCm}cm</b>) along the <b>${opt.corDeg}°</b> line.` });
     }
-    steps.push({
-      title: `ROTATE C-ARM TO +${opt.calyxAxDeg}° IPSILATERAL (BULL'S EYE)`, techLabel: techTitle, duration: 4.8,
-      target: { cArmAx: opt.calyxAxDeg, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.fasciaDepthMm + 6 },
-      narration: `<b>+${opt.calyxAxDeg}° Ipsilateral Oblique (0° Tilt):</b> Looking end-on into the posterior calyx, locking Needle Pitch at <b>${opt.pitchDeg}°</b>, and punching through the <b>Lumbodorsal Fascia (${opt.fasciaDepthMm} mm) [1st Pop]</b>.`
-    });
-    steps.push({
-      title: `RETURN TO 0° AP VIEW: ADVANCE & WATCH CALYCEAL DIMPLE`, techLabel: techTitle, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>Back to 0° AP View:</b> Advancing along the infundibular line to <b>${opt.tractDistMm} mm</b>, watching the contrast cup dimple, and popping dead-center into the papilla (Dog-leg: <b>${opt.dogLegDeg.toFixed(1)}°</b>)!`
-    });
+    steps.push({ title: `ROTATE TO +${opt.calyxAxDeg}° IPSILATERAL (BULL'S EYE)`, techLabel: techTitle, duration: 4.8, target: { cArmAx: opt.calyxAxDeg, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.fasciaDepthMm + 6 }, narration: `<b>+${opt.calyxAxDeg}° Ipsilateral (0° Tilt):</b> Locking Needle Pitch at <b>${opt.pitchDeg}°</b> and crossing the fascia (${opt.fasciaDepthMm} mm).` });
+    steps.push({ title: `RETURN TO 0° AP: DIMPLE & PAPILLARY ENTRY`, techLabel: techTitle, duration: 4.8, target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>Back to 0° AP:</b> Advancing to <b>${opt.tractDistMm} mm</b> and popping into the papilla (Dog-leg: <b>${opt.dogLegDeg.toFixed(1)}°</b>)!` });
   } else if (tech === 'triangulation') {
     if (!userHasDeepError) {
-      steps.push({
-        title: `PLANE 1 (0° AP VIEW): LOCK CORONAL LINE & CROSS FASCIA`, techLabel: techTitle, duration: 4.5,
-        target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.fasciaDepthMm + 4 },
-        narration: `<b>Plane 1 (0° AP):</b> Aligning Point B (<b>L=${opt.latCm}cm, CC=${opt.ccCm}cm</b>) and Coronal Aim (<b>${opt.corDeg}°</b>) with the infundibulum, then crossing the fascia (${opt.fasciaDepthMm} mm).`
-      });
+      steps.push({ title: `PLANE 1 (0° AP): CORONAL LINE & FASCIA`, techLabel: techTitle, duration: 4.5, target: { respMode: opt.respMode, cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.fasciaDepthMm + 4 }, narration: `<b>Plane 1 (0° AP):</b> Aligning Point B and Coronal Aim (<b>${opt.corDeg}°</b>) and crossing fascia.` });
     }
-    steps.push({
-      title: `PLANE 2 (+30° CEPHALAD TILT): PARALLAX DEPTH CHECK`, techLabel: techTitle, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 30, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm - 8 },
-      narration: `<b>Plane 2 (+30° Cephalad Tilt):</b> Tilting C-arm cephalad elongates the needle in profile to verify our <b>${opt.pitchDeg}° Pitch</b> aims directly at the calyx depth.`
-    });
-    steps.push({
-      title: `ENTER PAPILLA [2ND POP] & VERIFY ON 0° AP`, techLabel: techTitle, duration: 4.5,
-      target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>Popping into Papilla (${opt.tractDistMm} mm):</b> Confirmed on both 0° AP and +30° Ceph views!`
-    });
+    steps.push({ title: `PLANE 2 (+30° CEPHALAD): PARALLAX DEPTH`, techLabel: techTitle, duration: 4.8, target: { cArmAx: 0, cArmOb: 30, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm - 8 }, narration: `<b>Plane 2 (+30° Ceph):</b> Verifying Pitch (<b>${opt.pitchDeg}°</b>) aims directly at the calyx depth.` });
+    steps.push({ title: `ENTER PAPILLA [2ND POP] ON 0° AP`, techLabel: techTitle, duration: 4.5, target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: opt.ccCm, corDeg: opt.corDeg, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>Popping into Papilla (${opt.tractDistMm} mm)!</b>` });
   } else {
-    steps.push({
-      title: `+${opt.calyxAxDeg}° IPSILATERAL BULL'S EYE: HUB-OVER-TIP DOT`, techLabel: techTitle, duration: 4.8,
-      target: { respMode: opt.respMode, cArmAx: opt.calyxAxDeg, cArmOb: 0, latCm: opt.latCm, ccCm: 0, corDeg: 0, pitchDeg: opt.pitchDeg, depthMm: opt.fasciaDepthMm + 8 },
-      narration: `<b>+${opt.calyxAxDeg}° Ipsilateral Coaxial View:</b> Superimposing the needle hub directly over the tip (<b>◎</b> dot) and advancing through the fascia (${opt.fasciaDepthMm} mm).`
-    });
-    steps.push({
-      title: `SWING TO 0° AP VIEW: JUDGE DEPTH & ENTER PAPILLA`, techLabel: techTitle, duration: 4.8,
-      target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: 0, corDeg: 0, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm },
-      onArrive: () => { pullStylet(true); },
-      narration: `<b>0° AP Depth View:</b> Advancing to <b>${opt.tractDistMm} mm</b> until the calyceal cup dimples and pops (Note: Pure Bull's Eye at 0° coronal leaves a <b>${opt.dogLegDeg.toFixed(1)}°</b> coronal dog-leg).`
-    });
+    steps.push({ title: `+${opt.calyxAxDeg}° BULL'S EYE: HUB-OVER-TIP DOT`, techLabel: techTitle, duration: 4.8, target: { respMode: opt.respMode, cArmAx: opt.calyxAxDeg, cArmOb: 0, latCm: opt.latCm, ccCm: 0, corDeg: 0, pitchDeg: opt.pitchDeg, depthMm: opt.fasciaDepthMm + 8 }, narration: `<b>+${opt.calyxAxDeg}° Coaxial View:</b> Superimposing hub over tip (<b>◎</b>) and crossing fascia.` });
+    steps.push({ title: `0° AP VIEW: JUDGE DEPTH & POP`, techLabel: techTitle, duration: 4.8, target: { cArmAx: 0, cArmOb: 0, latCm: opt.latCm, ccCm: 0, corDeg: 0, pitchDeg: opt.pitchDeg, depthMm: opt.tractDistMm }, onArrive: () => { pullStylet(true); }, narration: `<b>0° AP Depth View:</b> Advancing to <b>${opt.tractDistMm} mm</b> (Dog-leg: <b>${opt.dogLegDeg.toFixed(1)}°</b>).` });
   }
 
   return finishSteps();
@@ -464,15 +385,7 @@ function stepAutoSolve(dir) {
 function applyAutoStepStart(idx) {
   const st = state.autoSteps[idx];
   if (!st) return;
-  state.autoStartVals = {
-    cArmAx: state.cArmAx,
-    cArmOb: state.cArmOb,
-    latCm: state.latCm,
-    ccCm: state.ccCm,
-    corDeg: state.corDeg,
-    pitchDeg: state.pitchDeg,
-    depthMm: state.depthMm
-  };
+  state.autoStartVals = { cArmAx: state.cArmAx, cArmOb: state.cArmOb, latCm: state.latCm, ccCm: state.ccCm, corDeg: state.corDeg, pitchDeg: state.pitchDeg, depthMm: state.depthMm };
   if (st.target.respMode) {
     state.respMode = st.target.respMode;
     const labels = { insp: 'Resp: Insp Hold', exp: 'Resp: Exp Hold', tidal: 'Resp: Tidal' };
@@ -504,12 +417,9 @@ function tickAutoSolve(dt) {
   const speed = parseFloat(document.getElementById('autoSpeedSelect').value || '1.0');
   const st = state.autoSteps[state.autoStepIdx];
   state.autoStepTimer += dt * speed;
-
   const progress = Math.max(0, Math.min(1, state.autoStepTimer / st.duration));
   const ease = 0.5 - 0.5 * Math.cos(progress * Math.PI);
-  const s = state.autoStartVals;
-  const t = st.target;
-  const interp = (a, b) => a + (b - a) * ease;
+  const s = state.autoStartVals, t = st.target, interp = (a, b) => a + (b - a) * ease;
 
   if (t.cArmAx !== undefined) state.cArmAx = Math.round(interp(s.cArmAx, t.cArmAx) * 10) / 10;
   if (t.cArmOb !== undefined) state.cArmOb = Math.round(interp(s.cArmOb, t.cArmOb) * 10) / 10;
@@ -520,14 +430,10 @@ function tickAutoSolve(dt) {
   if (t.depthMm !== undefined) state.depthMm = interp(s.depthMm, t.depthMm);
 
   markCArmVisited(); state.lihDirty = true; syncAllUI(); updateDiagnosticsAndCoach();
-
   if (state.autoStepTimer >= st.duration) {
     applyAutoStepInstant(state.autoStepIdx);
-    if (state.autoStepIdx < state.autoSteps.length - 1) {
-      state.autoStepIdx++; state.autoStepTimer = 0; applyAutoStepStart(state.autoStepIdx);
-    } else {
-      stopAutoSolve(false);
-    }
+    if (state.autoStepIdx < state.autoSteps.length - 1) { state.autoStepIdx++; state.autoStepTimer = 0; applyAutoStepStart(state.autoStepIdx); }
+    else { stopAutoSolve(false); }
   }
 }
 
@@ -537,9 +443,7 @@ function syncAllUI() {
   document.getElementById('vAx').textContent = (state.cArmAx >= 0 ? '+' : '') + Math.round(state.cArmAx) + '°';
   document.getElementById('sOb').value = state.cArmOb;
   document.getElementById('vOb').textContent = (state.cArmOb >= 0 ? '+' : '') + Math.round(state.cArmOb) + '°';
-
-  document.getElementById('cArmReadout').textContent =
-    `Axial: ${state.cArmAx >= 0 ? '+' : ''}${Math.round(state.cArmAx)}° | Tilt: ${state.cArmOb >= 0 ? '+' : ''}${Math.round(state.cArmOb)}°`;
+  document.getElementById('cArmReadout').textContent = `Axial: ${state.cArmAx >= 0 ? '+' : ''}${Math.round(state.cArmAx)}° | Tilt: ${state.cArmOb >= 0 ? '+' : ''}${Math.round(state.cArmOb)}°`;
 
   document.getElementById('sLat').value = state.latCm.toFixed(1);
   document.getElementById('vLat').textContent = state.latCm.toFixed(1) + ' cm';
@@ -555,13 +459,13 @@ function syncAllUI() {
   document.getElementById('sDepth').value = state.depthMm;
   const dRound = Math.round(state.depthMm);
   document.getElementById('vDepth').textContent = dRound === 0 ? '0 mm (On Skin)' : `${dRound} mm`;
-  document.getElementById('tissueBadge').textContent = `Needle Depth: ${dRound} mm`;
+  document.getElementById('tissueBadge').textContent = `Depth: ${dRound} mm`;
 
   const surfMm = Math.hypot(state.latCm * 10, state.ccCm * 10);
-  const showHints = state.assistedSnapped || state.autoPlaying;
-  document.getElementById('trigHint').textContent = showHints
-    ? `Tract:${Math.round(Math.hypot(surfMm, cal.z))}mm | Ideal Pitch:${(Math.atan2(surfMm, cal.z) * 180 / Math.PI).toFixed(1)}°`
-    : `Manual OR Mode`;
+  const showHints = !state.examMode && (state.assistedSnapped || state.autoPlaying);
+  document.getElementById('trigHint').textContent = state.examMode
+    ? '🎓 EXAM MODE (BLIND)'
+    : (showHints ? `Tract:${Math.round(Math.hypot(surfMm, cal.z))}mm | Ideal:${(Math.atan2(surfMm, cal.z) * 180 / Math.PI).toFixed(1)}°` : 'Manual OR Mode');
 }
 
 document.getElementById('caseSelect').addEventListener('change', e => initCase(parseInt(e.target.value, 10), false));
@@ -572,11 +476,9 @@ const bindSlider = (id, fn, redrawCarm = false) => {
   const el = document.getElementById(id);
   if (!el) return;
   el.addEventListener('input', e => {
-    stopAutoSolve(false);
-    fn(parseFloat(e.target.value));
+    stopAutoSolve(false); fn(parseFloat(e.target.value));
     if (redrawCarm || state.contFluoro || state.pedalDown) state.lihDirty = true;
-    syncAllUI();
-    updateDiagnosticsAndCoach();
+    syncAllUI(); updateDiagnosticsAndCoach();
   });
 };
 bindSlider('sAx', v => { state.cArmAx = v; markCArmVisited(); }, true);
@@ -616,17 +518,16 @@ function setWorkbench(wb) {
   document.getElementById('wbTab5').classList.toggle('active', wb === 'compare');
   document.getElementById('wbTab2').classList.toggle('active', wb === 'ultrasound');
 }
-function toggleBlind() { state.blindMode = !state.blindMode; state.blindRevealed = false; }
 function toggleContFluoro() {
   state.contFluoro = !state.contFluoro;
   if (state.contFluoro) state.lihDirty = true;
   const b = document.getElementById('contFluoroBtn');
-  b.textContent = `Cont. Fluoro: ${state.contFluoro ? 'ON' : 'OFF (LIH)'}`;
+  b.textContent = `Fluoro: ${state.contFluoro ? 'ON' : 'OFF (LIH)'}`;
   b.classList.toggle('active', state.contFluoro);
 }
 function startPedal() { state.pedalDown = true; state.lihDirty = true; document.getElementById('pedalBtn').classList.add('firing'); }
 function stopPedal() { state.pedalDown = false; document.getElementById('pedalBtn').classList.remove('firing'); }
-function toggleClamp() { state.clampOn = !state.clampOn; state.lihDirty = true; const b = document.getElementById('clampBtn'); b.textContent = `Radiolucent Clamp: ${state.clampOn ? 'ON' : 'OFF (Gravity Sag!)'}`; b.className = state.clampOn ? 'active' : 'warn-active'; updateDiagnosticsAndCoach(); }
+function toggleClamp() { state.clampOn = !state.clampOn; state.lihDirty = true; const b = document.getElementById('clampBtn'); b.textContent = `Clamp: ${state.clampOn ? 'ON' : 'OFF (Sag!)'}`; b.className = state.clampOn ? 'active' : 'warn-active'; updateDiagnosticsAndCoach(); }
 function toggleAir() { state.airBolus = !state.airBolus; state.lihDirty = true; document.getElementById('btnAir').classList.toggle('active', state.airBolus); }
 function toggleHydro() { state.hydro = !state.hydro; state.lihDirty = true; document.getElementById('btnHydro').classList.toggle('active', state.hydro); }
 function cycleResp() { const order = ['insp', 'exp', 'tidal'], labels = { insp: 'Resp: Insp Hold', exp: 'Resp: Exp Hold', tidal: 'Resp: Tidal' }; state.respMode = order[(order.indexOf(state.respMode) + 1) % 3]; state.lihDirty = true; document.getElementById('btnResp').textContent = labels[state.respMode]; updateDiagnosticsAndCoach(); }
@@ -666,8 +567,10 @@ fluoroCanvas.addEventListener('wheel', e => { e.preventDefault(); stepDepth(e.de
 let draggingSkinPointB = false;
 skinCanvas.addEventListener('pointerdown', e => {
   stopAutoSolve(false);
-  const rect = skinCanvas.getBoundingClientRect(), scale = rect.width / 180;
-  const wx = (e.clientX - rect.left - 20 * scale) / scale, wy = (rect.height * 0.52 - (e.clientY - rect.top)) / scale;
+  const rect = skinCanvas.getBoundingClientRect();
+  const scale = Math.min(rect.width / 185, rect.height / 145);
+  const ox = 20 * scale, oy = rect.height * 0.48;
+  const wx = (e.clientX - rect.left - ox) / scale, wy = (oy - (e.clientY - rect.top)) / scale;
   const dyResp = getRespShift(), c = CASES[state.caseIdx];
   for (const key of Object.keys(c.calyces)) {
     const cal = c.calyces[key];
@@ -677,8 +580,10 @@ skinCanvas.addEventListener('pointerdown', e => {
 });
 window.addEventListener('pointermove', e => {
   if (!draggingSkinPointB) return;
-  const rect = skinCanvas.getBoundingClientRect(), scale = rect.width / 180;
-  movePointBOnSkin((e.clientX - rect.left - 20 * scale) / scale, (rect.height * 0.52 - (e.clientY - rect.top)) / scale);
+  const rect = skinCanvas.getBoundingClientRect();
+  const scale = Math.min(rect.width / 185, rect.height / 145);
+  const ox = 20 * scale, oy = rect.height * 0.48;
+  movePointBOnSkin((e.clientX - rect.left - ox) / scale, (oy - (e.clientY - rect.top)) / scale);
 });
 window.addEventListener('pointerup', () => { draggingSkinPointB = false; });
 function movePointBOnSkin(wx, wy) {
@@ -748,8 +653,19 @@ function project3D(pt, iso) {
 function injectNeedleContrast() {
   const diag = computeDiagnostics(), ng = getNeedle3D();
   state.lihDirty = true;
-  if (diag.inTarget) { state.hydro = true; document.getElementById('btnHydro').classList.add('active'); }
-  else { state.blushClouds.push({ x: ng.tip.x, y: ng.tip.y, z: ng.tip.z, r: 14 }); document.getElementById('clearBlushBtn').style.display = 'inline-block'; }
+  if (diag.inTarget) {
+    if (getTargetCalyxBase().isDiverticulum) {
+      state.diverticulumOpacified = true;
+      const h = document.getElementById('liveHintBox');
+      if (h) h.innerHTML = `<b style="color:#4ade80;">✓ Antegrade Diverticulogram:</b> Contrast injected through your 18G needle cleanly opacified the sealed calyceal diverticulum!`;
+    } else {
+      state.hydro = true;
+      document.getElementById('btnHydro').classList.add('active');
+    }
+  } else {
+    state.blushClouds.push({ x: ng.tip.x, y: ng.tip.y, z: ng.tip.z, r: 14 });
+    document.getElementById('clearBlushBtn').style.display = 'inline-block';
+  }
 }
 function clearBlush() { state.blushClouds = []; state.lihDirty = true; document.getElementById('clearBlushBtn').style.display = 'none'; }
 
@@ -762,8 +678,12 @@ function computeDiagnostics() {
   const dot = Math.max(-1, Math.min(1, ng.dir.x * infVec.x + ng.dir.y * infVec.y + ng.dir.z * infVec.z));
   const dogLegDeg = Math.acos(dot) * 180 / Math.PI;
   const coronalMismatch = Math.abs(ng.effCor - trueCorDeg);
-  const colonRisk = ng.skinEntry.x > 126 || (state.caseIdx === 7 && ng.skinEntry.x > 104);
+
+  // Case-specific Posterior Axillary Line / Colon Boundary (Case 5 Obese = 148mm, Case 8 Retrorenal = 104mm, Normal = 126mm)
+  const colonLimitX = state.caseIdx === 7 ? 104 : (state.caseIdx === 4 ? 148 : 126);
+  const colonRisk = ng.skinEntry.x > colonLimitX;
   const paraspinalRisk = ng.skinEntry.x < 54;
+
   const tRib = 18 / Math.max(0.15, ng.dir.z);
   const xAtRib = ng.skinEntry.x + ng.dir.x * tRib, yAtRib = ng.skinEntry.y + ng.dir.y * tRib;
   const rib12CenterY = getRibCenterYAtX(xAtRib, c.rib12Y), rib11CenterY = getRibCenterYAtX(xAtRib, c.rib12Y + 28);
@@ -803,55 +723,70 @@ function updateDiagnosticsAndCoach() {
   if (calSel) {
     Array.from(calSel.options).forEach(o => {
       if (c.calyces[o.value]) {
-        const isBest = o.value === c.defaultCalyx ? ' ★ Best' : '';
-        o.textContent = `Target: ${c.calyces[o.value].label} (${c.calyces[o.value].reachPct}% reach${isBest})`;
+        const suffix = state.examMode ? '' : ` (${c.calyces[o.value].reachPct}%${o.value === c.defaultCalyx ? ' ★ Best' : ''})`;
+        o.textContent = `Target: ${c.calyces[o.value].label}${suffix}`;
       }
     });
   }
 
   const topStrip = document.getElementById('topBriefStrip');
   if (topStrip) {
-    const isOptimalCalyx = state.targetKey === c.defaultCalyx;
-    const calCol = isOptimalCalyx ? '#4ade80' : '#fbbf24';
-    topStrip.innerHTML = `
-      <div><b>Case Brief:</b> ${c.clinicalBrief || c.name}</div>
-      <div style="color:${calCol};"><b>Calyx Choice (${cal.label} — ${cal.reachPct}% Reach, ${cal.neckW}mm Neck):</b> ${cal.calyxNote || ''}</div>
-    `;
+    if (state.examMode) {
+      topStrip.innerHTML = `
+        <div><b>🎓 EXAM CASE BRIEF:</b> ${c.clinicalBrief || c.name}</div>
+        <div style="color:#c084fc;"><b>Exam Active:</b> Choose the best calyx, lock respiration, find Point B using only C-arm parallax (Press SPACE for X-ray), and Pull Stylet!</div>
+      `;
+    } else {
+      const calCol = state.targetKey === c.defaultCalyx ? '#4ade80' : '#fbbf24';
+      topStrip.innerHTML = `
+        <div><b>Case Brief:</b> ${c.clinicalBrief || c.name}</div>
+        <div style="color:${calCol};"><b>Calyx (${cal.label} — ${cal.reachPct}% Reach, ${cal.neckW}mm Neck):</b> ${cal.calyxNote || ''}</div>
+      `;
+    }
   }
 
   document.getElementById('hapticLayerText').textContent = `Tactile Feel: ${d.layer}`;
   document.getElementById('hapticForceVal').textContent = `${d.resistanceN.toFixed(1)} N`;
 
   const pbBox = document.getElementById('casePlaybookBox');
-  if (pbBox && c.profPlaybook) {
-    const cleanTrick = c.profPlaybook.trick.replace(/PROFESSOR'S TRICK\s*[—-]\s*/i, '');
-    pbBox.innerHTML = `
-      <div style="color:#fca5a5;margin-bottom:2px;"><b>⚠️ Trap:</b> ${c.profPlaybook.trap}</div>
-      <div style="color:#fde047;background:rgba(234,179,8,0.1);padding:3px 6px;border-radius:3px;border-left:2px solid #eab308;">
-        <b>💡 Trick:</b> ${cleanTrick}
-      </div>
-    `;
+  if (pbBox) {
+    if (state.examMode) {
+      pbBox.innerHTML = `<div style="color:#c084fc;font-weight:700;">🎓 OR EXAM MODE: Spoilers &amp; optimal coordinates hidden. Use C-arm views or Tab 3 (Ultrasound) to execute your puncture!</div>`;
+    } else if (c.profPlaybook) {
+      const cleanTrick = c.profPlaybook.trick.replace(/PROFESSOR'S TRICK\s*[—-]\s*/i, '');
+      pbBox.innerHTML = `
+        <div style="color:#fca5a5;margin-bottom:2px;"><b>⚠️ Trap:</b> ${c.profPlaybook.trap}</div>
+        <div style="color:#fde047;background:rgba(234,179,8,0.1);padding:3px 6px;border-radius:3px;border-left:2px solid #eab308;">
+          <b>💡 Trick:</b> ${cleanTrick}
+        </div>
+      `;
+    }
   }
 
-  // DYNAMIC PER-CALYX & PER-TECHNIQUE STEP-BY-STEP GUIDE
-  const respText = opt.respMode === 'exp' ? 'Exp Hold (Supracostal Safety)' : 'Insp Hold';
-  const extraAction = state.caseIdx === 4 ? ' & click [5mL Air Bolus]' : (state.caseIdx === 9 ? ' & click [Saline Distend]' : '');
-  const dynamicSteps = state.coachMode === 'hybrid' ? [
+  const respText = opt.respMode === 'exp' ? 'Exp Hold' : 'Insp Hold';
+  const extraAction = state.caseIdx === 4 ? ' & [5mL Air]' : (state.caseIdx === 9 ? ' & [Saline Distend]' : '');
+
+  const dynamicSteps = state.examMode ? [
+    `1. Choose optimal Target Calyx & lock Respiration phase.`,
+    `2. Mark infundibular axis on [0° AP] and place Point B safely.`,
+    `3. Verify needle Pitch & depth on oblique/cephalad C-arm view.`,
+    `4. Advance to papilla, watch dimpling, and click [Pull Stylet].`
+  ] : (state.coachMode === 'hybrid' ? [
     `1. Lock [Resp: ${respText}]${extraAction}.`,
-    `2. On [0° AP], set Point B at L=${opt.latCm.toFixed(1)}cm, CC=${opt.ccCm >= 0 ? '+' : ''}${opt.ccCm.toFixed(1)}cm & Coronal Aim=${opt.corDeg.toFixed(1)}°.`,
+    `2. On [0° AP], set Point B at L=${opt.latCm.toFixed(1)}cm, CC=${opt.ccCm >= 0 ? '+' : ''}${opt.ccCm.toFixed(1)}cm & Coronal=${opt.corDeg.toFixed(1)}°.`,
     `3. Rotate C-arm to [+${opt.calyxAxDeg}° Bull's Eye], set Pitch=${opt.pitchDeg.toFixed(1)}°, and cross fascia (${opt.fasciaDepthMm}mm).`,
-    `4. Return to [0° AP], advance to ${opt.tractDistMm}mm (watch cup dimple), and click [Pull Stylet].`
+    `4. Return to [0° AP], advance to ${opt.tractDistMm}mm (watch dimple), and click [Pull Stylet].`
   ] : (state.coachMode === 'triangulation' ? [
     `1. Lock [Resp: ${respText}]${extraAction}.`,
-    `2. Plane 1 [0° AP]: Set Point B at L=${opt.latCm.toFixed(1)}cm, CC=${opt.ccCm >= 0 ? '+' : ''}${opt.ccCm.toFixed(1)}cm & Coronal=${opt.corDeg.toFixed(1)}°.`,
-    `3. Plane 2 [+30° Ceph]: Tilt C-arm cephalad, set Pitch=${opt.pitchDeg.toFixed(1)}°, and advance past fascia (${opt.fasciaDepthMm}mm).`,
-    `4. Advance to ${opt.tractDistMm}mm into the papilla and click [Pull Stylet].`
+    `2. Plane 1 [0° AP]: Point B L=${opt.latCm.toFixed(1)}cm, CC=${opt.ccCm >= 0 ? '+' : ''}${opt.ccCm.toFixed(1)}cm & Coronal=${opt.corDeg.toFixed(1)}°.`,
+    `3. Plane 2 [+30° Ceph]: Tilt cephalad, set Pitch=${opt.pitchDeg.toFixed(1)}°, cross fascia (${opt.fasciaDepthMm}mm).`,
+    `4. Advance to ${opt.tractDistMm}mm into papilla and click [Pull Stylet].`
   ] : [
-    `1. Lock [Resp: ${respText}] & rotate C-arm to [+${opt.calyxAxDeg}° Bull's Eye].`,
-    `2. Set Point B at L=${opt.latCm.toFixed(1)}cm, CC=0.0cm (Coronal=0°) and superimpose hub over tip (Pitch=${opt.pitchDeg.toFixed(1)}°).`,
-    `3. Advance coaxially through the lumbodorsal fascia (${opt.fasciaDepthMm}mm).`,
-    `4. Swing C-arm to [0° AP], advance to ${opt.tractDistMm}mm, and click [Pull Stylet].`
-  ]);
+    `1. Lock [Resp: ${respText}] & rotate to [+${opt.calyxAxDeg}° Bull's Eye].`,
+    `2. Point B L=${opt.latCm.toFixed(1)}cm, CC=0.0cm (Coronal=0°) & align hub over tip (Pitch=${opt.pitchDeg.toFixed(1)}°).`,
+    `3. Advance coaxially through fascia (${opt.fasciaDepthMm}mm).`,
+    `4. Swing to [0° AP], advance to ${opt.tractDistMm}mm, and click [Pull Stylet].`
+  ]));
 
   const doneFlags = [
     state.respMode === opt.respMode,
@@ -862,21 +797,23 @@ function updateDiagnosticsAndCoach() {
   let curFound = false;
   document.getElementById('coachList').innerHTML = dynamicSteps.map((txt, i) => {
     let cls = 'coach-item', sym = '[ ]';
-    if (doneFlags[i]) { cls += ' done'; sym = '[✓]'; }
+    if (!state.examMode && doneFlags[i]) { cls += ' done'; sym = '[✓]'; }
     else if (!curFound) { cls += ' active'; sym = '[→]'; curFound = true; }
     return `<li class="${cls}"><span style="font-family:monospace;font-weight:700;">${sym}</span><span>${txt}</span></li>`;
   }).join('');
 
   const hintEl = document.getElementById('liveHintBox');
   if (hintEl) {
-    if (state.respMode !== opt.respMode) {
+    if (state.examMode) {
+      hintEl.innerHTML = `<b>🎓 Exam Mode:</b> Hold <b>[SPACE]</b> for X-ray shots. Switch to <b>Tab 3 (Real Ultrasound)</b> if you want ultrasound guidance!`;
+    } else if (state.respMode !== opt.respMode) {
       hintEl.innerHTML = `<b>💡 Hint:</b> Click <b>[Resp]</b> until locked in <b>${respText}</b> before puncturing.`;
     } else if (state.depthMm < 5) {
-      hintEl.innerHTML = `<b>💡 Hint (At Skin 0mm):</b> Align Point B and Coronal Aim on <b>[0° AP]</b> (or click <i>2. Snap Optimal Point B</i> on the Flank Map).`;
+      hintEl.innerHTML = `<b>💡 Hint (0mm):</b> Align Point B and Coronal Aim on <b>[0° AP]</b>, or drag Point B along the blue line on the Flank Map.`;
     } else if (state.depthMm >= 25 && state.depthMm <= 45 && Math.abs(state.cArmOb) < 10 && Math.abs(state.cArmAx) < 15) {
-      hintEl.innerHTML = `<b>💡 Hint (~${Math.round(state.depthMm)}mm):</b> You've crossed the fascia! Switch C-arm to <b>${state.coachMode === 'triangulation' ? '[30° Ceph]' : '[30° Bull\'s Eye]'}</b> to check your depth Pitch.`;
+      hintEl.innerHTML = `<b>💡 Hint (~${Math.round(state.depthMm)}mm):</b> Past fascia! Switch C-arm to <b>${state.coachMode === 'triangulation' ? '[30° Ceph]' : '[30° Bull\'s Eye]'}</b> to verify depth Pitch.`;
     } else if (state.depthMm > 45 && !state.styletPulled) {
-      hintEl.innerHTML = `<b>💡 Hint (${Math.round(state.depthMm)}mm):</b> Watch the contrast cup on <b>[0° AP]</b> for subtle dimpling. Retract &lt;35mm before redirecting! When ready, click <b>💧 Pull Stylet</b>.`;
+      hintEl.innerHTML = `<b>💡 Hint (${Math.round(state.depthMm)}mm):</b> Watch the contrast cup on <b>[0° AP]</b> for subtle dimpling. Retract &lt;35mm before redirecting!`;
     }
   }
 }
@@ -896,7 +833,7 @@ function openAutomaticPunctureReview(d, c, cal, opt) {
 
   if (usedSubcostalForSupracostal) {
     score -= 18;
-    howToImprove.push(`<b>Subcostal-to-Upper-Pole Approach Detected:</b> You punctured this supracostal upper-pole calyx from <b>below the 12th rib</b> (Coronal <b>+${state.corDeg.toFixed(1)}° upward</b>), creating a <b>${d.dogLegDeg.toFixed(1)}° Dog-Leg Hairpin Kink</b>. Enter at the <b>upper border of the 12th rib</b> on <b>Exp Hold</b> for coaxial access.`);
+    howToImprove.push(`<b>Subcostal-to-Upper-Pole Approach Detected:</b> Puncturing this supracostal calyx from below the 12th rib creates a <b>${d.dogLegDeg.toFixed(1)}° Dog-Leg</b>. Enter at the <b>upper border of the 12th rib</b> on <b>Exp Hold</b> for coaxial access.`);
   }
   if (!d.inTarget) {
     score -= 40;
