@@ -50,26 +50,26 @@ const CASES = [
     antCalyx: { x: 89, y: -12, z: 96 },
     rib12Y: 24, pleuraY: 40, stoneType: "staghorn", defaultCalyx: "lower_lat"
   },
-  {
-    name: "Case 3: High Calyx Under 12th Rib (Subcostal Cephalad Triangulation)",
-    clinicalBrief: "High-lying kidney where the target posterior papilla sits directly underneath the 12th rib at rest.",
-    casePearl: "You cannot use a straight coaxial Bull's Eye when the 12th rib sits directly in the beam path—you must triangulate from below the rib!",
+ {
+    name: "Case 3: High-Riding Kidney Under 12th Rib (Subcostal Cephalad Triangulation)",
+    clinicalBrief: "High-lying kidney (pelvis sits behind the 12th rib) where the lower-lateral posterior calyx sits directly beneath the 12th rib shadow.",
+    casePearl: "A direct coaxial Bull's Eye strikes the 12th rib. Lock Full Inspiration (Insp Hold), place Point B 2 cm caudally below the rib (CC = -2.0 cm), and triangulate +26.5° cephalad straight up the lower infundibulum into the high pelvis!",
     profPlaybook: {
       trap: "Attempting a direct 30° Bull's Eye at CC=0cm strikes the 12th rib periosteum or lacerates the subcostal artery running in the inferior groove of the 12th rib.",
-      trick: "Subcostal Cephalad Triangulation: Use Full Inspiration (Insp Hold) to push the calyx down 8mm, place Point B 2.0cm caudal to the rib (CC = -2.0cm), and angle cephalad to slip underneath the 12th rib.",
+      trick: "Subcostal Cephalad Triangulation: Use Full Inspiration (Insp Hold) to push the high kidney down 8mm, place Point B 2.0cm caudal to the rib (CC = -2.0cm), and angle +26.5° cephalad coaxially up the neck!",
       steps: [
-        "1. Lock [Resp: Insp Hold] so the diaphragm pushes the kidney 8mm caudally below the 12th rib.",
-        "2. Place Point B subcostally at CC=-2.0cm and lock Coronal Aim on the [0° AP] view.",
+        "1. Lock [Resp: Insp Hold] so the diaphragm pushes the high kidney 8mm caudally below the 12th rib.",
+        "2. Place Point B subcostally at CC=-2.0cm and lock Coronal Aim (+26.5°) straight up the infundibular neck on [0° AP].",
         "3. Click [30° Ceph] to elongate the needle in profile and dial in Pitch.",
-        "4. Advance safely below the 12th rib into the papilla and click [Pull Stylet]."
+        "4. Advance coaxially beneath the 12th rib into the papilla (<3° dog-leg!) and click [Pull Stylet]."
       ]
     },
-    pelvis: { x: 60, y: 12, z: 84 },
+    pelvis: { x: 60, y: 26, z: 84 },
     calyces: {
-      lower_lat: { label: "High Post. Calyx (Under 12th Rib)", x: 80, y: 18, z: 68, axialDeg: 26, coronalDeg: -16.5, neckW: 9.0, cupR: 7.5, reachPct: 90, forceSubcostal: true, calyxNote: "TRIANGULATION TARGET: Sits under 12th rib; enter at CC=-2.0cm on Insp Hold and angle cephalad." },
-      lower_med: { label: "Inferior Sub-Apical", x: 72, y: -8, z: 72, axialDeg: 18, coronalDeg: 59, neckW: 6.5, cupR: 6.5, reachPct: 68, calyxNote: "LOW REACH: Below the rib, but steep medial neck limits scope access." },
-      middle:    { label: "Middle Posterior (Rib-Shielded)", x: 80, y: 18, z: 68, axialDeg: 28, coronalDeg: -16.5, neckW: 9.0, cupR: 7.5, reachPct: 90, forceSubcostal: true, calyxNote: "RIB-SHIELDED: Requires subcostal cephalad triangulation." },
-      upper:     { label: "Upper-Pole Compound", x: 74, y: 38, z: 65, axialDeg: 22, coronalDeg: -8, neckW: 10.5, cupR: 8.0, reachPct: 92, supracostal: true, calyxNote: "SUPRACOSTAL: Requires 11-12 ICS entry on Exp Hold." }
+      lower_lat: { label: "High Lower-Lat. Calyx (Under 12th Rib)", x: 80, y: 16, z: 68, axialDeg: 26, coronalDeg: 26.5, neckW: 9.0, cupR: 7.5, reachPct: 90, forceSubcostal: true, calyxNote: "TRUE TRIANGULATION TARGET: Sits under 12th rib & drains UPWARD (+26.5°) into the high pelvis! Enter at CC=-2.0cm on Insp Hold and angle upward (<3° dog-leg!)." },
+      lower_med: { label: "Inferior Sub-Apical", x: 71, y: 6, z: 72, axialDeg: 18, coronalDeg: 61, neckW: 6.5, cupR: 6.5, reachPct: 68, calyxNote: "LOW REACH: Below the rib, but steep 61° medial neck limits rigid scope access." },
+      middle:    { label: "High Middle Posterior", x: 80, y: 28, z: 68, axialDeg: 28, coronalDeg: -5.5, neckW: 9.0, cupR: 7.5, reachPct: 88, supracostal: true, calyxNote: "HIGH INTERCOSTAL MIDDLE CALYX: Sits above the 12th rib in this high-riding kidney." },
+      upper:     { label: "Very High Upper-Pole (10-11 ICS Trap)", x: 74, y: 42, z: 65, axialDeg: 22, coronalDeg: -8, neckW: 10.5, cupR: 8.0, reachPct: 92, supracostal: true, calyxNote: "HIGH PLEURAL RISK: In a high-riding kidney, the upper pole sits dangerously high near the 11th rib!" }
     },
     antCalyx: { x: 88, y: 18, z: 93 },
     rib12Y: 18, pleuraY: 36, stoneType: "calyceal_high", defaultCalyx: "lower_lat"
