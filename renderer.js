@@ -1,6 +1,6 @@
 // ============================================================================
-// FILE: renderer.js — v9.0 TRUE 3D VOLUMETRIC DRR C-ARM PYELOGRAM ENGINE
-// Smooth 3D Calyceal Projection (Zero Abrupt Snapping!) + Real B-Mode Ultrasound
+// FILE: renderer.js — v9.5 SEAMLESS LIQUID-CONTRAST 3D DRR PYELOGRAM ENGINE
+// Zero Slinky Rings | Smooth 3D Papillary Carve | Real-Time B-Mode Ultrasound
 // ============================================================================
 const _origGetLiveAnatomy = window.getLiveAnatomy;
 if (typeof _origGetLiveAnatomy === 'function') {
@@ -18,6 +18,19 @@ if (typeof _origGetLiveAnatomy === 'function') {
   };
 }
 
+// Micro-CSS fix so [ ] checklist brackets never wrap onto two lines
+(function injectTinyFixes() {
+  if (document.getElementById('tinySimFixes')) return;
+  const st = document.createElement('style');
+  st.id = 'tinySimFixes';
+  st.textContent = '.coach-item > span:first-child { white-space: nowrap; flex-shrink: 0; }';
+  document.head.appendChild(st);
+})();
+
+// Dedicated offscreen layer so the entire collecting system renders as ONE seamless liquid contrast silhouette
+const pyeloCanvas = document.createElement('canvas');
+const pyeloCtx = pyeloCanvas.getContext('2d');
+
 // Pre-generated lightweight X-ray quantum mottle (grain) tile for 60 FPS realism
 const xrayNoiseTile = document.createElement('canvas');
 xrayNoiseTile.width = 180;
@@ -26,7 +39,7 @@ xrayNoiseTile.height = 180;
   const nCtx = xrayNoiseTile.getContext('2d');
   const img = nCtx.createImageData(180, 180);
   for (let i = 0; i < img.data.length; i += 4) {
-    const v = 128 + (Math.random() - 0.5) * 72;
+    const v = 128 + (Math.random() - 0.5) * 70;
     img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v;
     img.data[i + 3] = 18;
   }
@@ -41,7 +54,9 @@ function resizeAll() {
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; state.lihDirty = true; }
   });
   if (lihCanvas.width !== fluoroCanvas.width || lihCanvas.height !== fluoroCanvas.height) {
-    lihCanvas.width = fluoroCanvas.width; lihCanvas.height = fluoroCanvas.height; state.lihDirty = true;
+    lihCanvas.width = fluoroCanvas.width; lihCanvas.height = fluoroCanvas.height;
+    pyeloCanvas.width = fluoroCanvas.width; pyeloCanvas.height = fluoroCanvas.height;
+    state.lihDirty = true;
   }
 }
 
@@ -77,7 +92,7 @@ function loop(now) {
 }
 
 // ----------------------------------------------------------------------------
-// 1. TRUE 3D DRR C-ARM FLUOROSCOPY (CONTINUOUS 3D VOLUMETRIC CALYCES!)
+// 1. REALISTIC C-ARM FLUOROSCOPY (SEAMLESS LIQUID-CONTRAST 3D PYELOGRAM)
 // ----------------------------------------------------------------------------
 function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.save();
@@ -85,7 +100,6 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
 
   const cx = w / 2, cy = h * 0.48, rad = Math.min(w, h) * 0.44, scale = rad / 74;
 
-  // Image Intensifier Circular Field & Phosphor Vignette
   ctx.beginPath();
   ctx.arc(cx, cy, rad, 0, Math.PI * 2);
   ctx.fillStyle = '#d6dde5';
@@ -236,137 +250,170 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.lineWidth = 1.15 * scale; ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)'; ctx.stroke();
   ctx.restore();
 
-  // F. TRUE 3D VOLUMETRIC CALYX PROJECTOR (SMOOTH CONTINUOUS MORPHING AT EVERY DEGREE!)
-  function drawTrue3DCalyxDRR(cal, isPost, isSelectedTarget) {
-    if (cal.isDiverticulum && !state.diverticulumOpacified) return;
+  // F. SEAMLESS LIQUID-CONTRAST 3D LOFTED PYELOGRAM (ZERO SLINKY RINGS!)
+  // Draws a solid 3D lofted surface from pelvis -> infundibular waist -> calyceal cup onto pyeloCanvas,
+  // then softly carves the 3D renal papilla indentation so contrast merges like real liquid!
+  function renderLiquid3DCalyxLayer(targetCtx, calList, includePelvis) {
+    targetCtx.save();
+    targetCtx.clearRect(0, 0, w, h);
+    targetCtx.fillStyle = '#0f1726';
+    targetCtx.strokeStyle = '#0f1726';
 
-    const origin3D = (c.stoneType === 'bifid' && cal.y < 0)
-      ? { x: c.pelvis.x - 4, y: -18, z: c.pelvis.z }
-      : c.pelvis;
+    // 1. Draw Funnel Renal Pelvis (merges seamlessly into infundibula!)
+    if (includePelvis) {
+      const pRad = ((c.stoneType === 'bifid' ? 9.5 : 13.0) + (state.hydro ? 2.0 : 0)) * scale;
+      targetCtx.beginPath();
+      targetCtx.moveTo(pPel.x - pRad * 0.55, pPel.y - pRad * 0.85);
+      targetCtx.bezierCurveTo(pPel.x + pRad * 0.95, pPel.y - pRad * 1.05, pPel.x + pRad * 1.1, pPel.y + pRad * 0.75, pPel.x + pRad * 0.25, pPel.y + pRad * 1.0);
+      targetCtx.quadraticCurveTo(pUPJ.x + 2 * scale, pUPJ.y, pUPJ.x - 1 * scale, pUPJ.y);
+      targetCtx.quadraticCurveTo(pPel.x - pRad * 0.95, pPel.y + pRad * 0.25, pPel.x - pRad * 0.55, pPel.y - pRad * 0.85);
+      targetCtx.closePath();
+      targetCtx.fill();
+    }
 
-    // 3D vector from Pelvis Origin -> Papilla Tip
-    const ax = cal.x - origin3D.x, ay = cal.y - origin3D.y, az = cal.z - origin3D.z;
-    const len3D = Math.hypot(ax, ay, az) || 1;
-    const ux = ax / len3D, uy = ay / len3D, uz = az / len3D;
+    const papillaCarves = [];
 
-    // Build orthonormal 3D frame (e1, e2) perpendicular to the calyx axis u
-    let rx = 0, ry = 1, rz = 0;
-    if (Math.abs(uy) > 0.88) { rx = 1; ry = 0; rz = 0; }
-    let e1x = uy * rz - uz * ry, e1y = uz * rx - ux * rz, e1z = ux * ry - uy * rx;
-    const e1Len = Math.hypot(e1x, e1y, e1z) || 1;
-    e1x /= e1Len; e1y /= e1Len; e1z /= e1Len;
-    const e2x = uy * e1z - uz * e1y, e2y = uz * e1x - ux * e1z, e2z = ux * e1y - uy * e1x;
+    // 2. Loft Smooth 3D Liquid Funnel (Pelvis -> Tapered Infundibulum -> Flared Chalice Cup)
+    calList.forEach(({ cal, isSelected }) => {
+      if (cal.isDiverticulum && !state.diverticulumOpacified) return;
 
-    const baseNeckR = ((cal.neckW || 8) * 0.44) + (state.hydro ? 0.7 : 0);
-    const cupR = (cal.cupR || 7.5) * (state.hydro ? 1.08 : 0.96);
-    const dimple = isSelectedTarget ? d.dimpleFactor : 0;
-    const antAlphaScale = (state.caseIdx === 4 && !isPost) ? 0.82 : (isPost ? 1.0 : 0.54);
+      const origin3D = (c.stoneType === 'bifid' && cal.y < 0)
+        ? { x: c.pelvis.x - 4, y: -18, z: c.pelvis.z }
+        : c.pelvis;
 
-    // Helper: trace a 3D circle ring at position t along the calyx axis
-    function trace3DRing(t, radiusMm) {
-      const cx3 = origin3D.x + ax * t, cy3 = origin3D.y + ay * t, cz3 = origin3D.z + az * t;
+      const ax = cal.x - origin3D.x, ay = cal.y - origin3D.y, az = cal.z - origin3D.z;
+      const len3D = Math.hypot(ax, ay, az) || 1;
+      const ux = ax / len3D, uy = ay / len3D, uz = az / len3D;
+
+      let rx = 0, ry = 1, rz = 0;
+      if (Math.abs(uy) > 0.88) { rx = 1; ry = 0; rz = 0; }
+      let e1x = uy * rz - uz * ry, e1y = uz * rx - ux * rz, e1z = ux * ry - uy * rx;
+      const e1Len = Math.hypot(e1x, e1y, e1z) || 1;
+      e1x /= e1Len; e1y /= e1Len; e1z /= e1Len;
+      const e2x = uy * e1z - uz * e1y, e2y = uz * e1x - ux * e1z, e2z = ux * e1y - uy * e1x;
+
+      const neckR = ((cal.neckW || 8) * 0.42) + (state.hydro ? 0.65 : 0);
+      const cupR = (cal.cupR || 7.5) * (state.hydro ? 1.06 : 0.96);
+      const dimple = isSelected ? d.dimpleFactor : 0;
+
+      // Smooth 3D anatomical profile from pelvis (t=0) to forniceal rim (t=1.06)
+      const profile = [
+        { t: 0.00, r: neckR * 1.15 },
+        { t: 0.25, r: neckR * 0.72 },
+        { t: 0.50, r: neckR * 0.62 },
+        { t: 0.70, r: neckR * 0.82 },
+        { t: 0.86, r: cupR * 0.86 },
+        { t: 0.98, r: cupR * 1.04 },
+        { t: 1.06, r: cupR * 0.98 }
+      ];
+
       const segs = 16;
-      ctx.beginPath();
-      for (let i = 0; i <= segs; i++) {
-        const phi = (i / segs) * Math.PI * 2;
-        const cp = Math.cos(phi), sp = Math.sin(phi);
-        // Apply realistic capsular dimpling (inward flattening of cup tip when needle touches!)
-        const dimpPush = (t > 0.88 && dimple > 0.05) ? -dimple * 2.8 : 0;
-        const px3 = cx3 + ux * dimpPush + radiusMm * (cp * e1x + sp * e2x);
-        const py3 = cy3 + uy * dimpPush + radiusMm * (cp * e1y + sp * e2y);
-        const pz3 = cz3 + uz * dimpPush + radiusMm * (cp * e1z + sp * e2z);
-        const p2 = proj({ x: px3, y: py3, z: pz3 });
-        if (i === 0) ctx.moveTo(p2.x, p2.y);
-        else ctx.lineTo(p2.x, p2.y);
-      }
-      ctx.closePath();
-    }
+      const projectedRings = profile.map(pf => {
+        const dimpPush = (pf.t > 0.84 && dimple > 0.05) ? -dimple * 2.8 : 0;
+        const cx3 = origin3D.x + ax * pf.t + ux * dimpPush;
+        const cy3 = origin3D.y + ay * pf.t + uy * dimpPush;
+        const cz3 = origin3D.z + az * pf.t + uz * dimpPush;
+        const pts = [];
+        for (let i = 0; i < segs; i++) {
+          const phi = (i / segs) * Math.PI * 2;
+          const cp = Math.cos(phi), sp = Math.sin(phi);
+          pts.push(proj({
+            x: cx3 + pf.r * (cp * e1x + sp * e2x),
+            y: cy3 + pf.r * (cp * e1y + sp * e2y),
+            z: cz3 + pf.r * (cp * e1z + sp * e2z)
+          }));
+        }
+        return pts;
+      });
 
-    ctx.save();
-    // 1. Solid 3D Contrast Cross-Sections from Pelvis (t=0.05) to Calyceal Cup Base (t=0.82)
-    // Overlapping semi-transparent 3D slices naturally create authentic Beer-Lambert radiographic depth!
-    const stemSlices = [
-      { t: 0.08, r: baseNeckR * 1.15 },
-      { t: 0.22, r: baseNeckR * 0.82 },
-      { t: 0.36, r: baseNeckR * 0.68 },
-      { t: 0.50, r: baseNeckR * 0.65 },
-      { t: 0.64, r: baseNeckR * 0.78 },
-      { t: 0.74, r: cupR * 0.62 },
-      { t: 0.82, r: cupR * 0.84 }
-    ];
-    stemSlices.forEach(sl => {
-      trace3DRing(sl.t, sl.r);
-      ctx.fillStyle = `rgba(18, 28, 44, ${(0.34 * antAlphaScale).toFixed(2)})`;
-      ctx.fill();
+      // Fill continuous lofted quads connecting ring[k] to ring[k+1] + solid end-caps (100% seamless!)
+      for (let k = 0; k < projectedRings.length - 1; k++) {
+        const rA = projectedRings[k], rB = projectedRings[k + 1];
+        for (let i = 0; i < segs; i++) {
+          const j = (i + 1) % segs;
+          targetCtx.beginPath();
+          targetCtx.moveTo(rA[i].x, rA[i].y);
+          targetCtx.lineTo(rA[j].x, rA[j].y);
+          targetCtx.lineTo(rB[j].x, rB[j].y);
+          targetCtx.lineTo(rB[i].x, rB[i].y);
+          targetCtx.closePath();
+          targetCtx.fill();
+        }
+      }
+      // Solid fill of the distal cup cap so there is never an internal seam
+      const lastR = projectedRings[projectedRings.length - 1];
+      targetCtx.beginPath();
+      lastR.forEach((p, idx) => idx === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
+      targetCtx.closePath();
+      targetCtx.fill();
+
+      // Store the 3D position of the solid renal papilla dome indenting into the outer face of the cup!
+      const papT = state.hydro ? 1.15 : 1.07; // Retreats slightly during Saline Distend (forniceal blunting!)
+      const papPt = proj({
+        x: origin3D.x + ax * papT - ux * dimple * 2.2,
+        y: origin3D.y + ay * papT - uy * dimple * 2.2,
+        z: origin3D.z + az * papT - uz * dimple * 2.2
+      });
+      papillaCarves.push({ x: papPt.x, y: papPt.y, r: cupR * (state.hydro ? 0.56 : 0.72) * scale });
     });
 
-    // 2. Hollow 3D Annular Forniceal Cup Rings (t=0.88 -> 1.12) wrapping around the solid renal papilla!
-    // Viewed side-on -> forms realistic concave chalice horns; viewed end-on -> smoothly forms a concentric ring!
-    const fornixRings = [
-      { t: 0.89, r: cupR * 0.94, w: (state.hydro ? 3.2 : 2.3) },
-      { t: 0.96, r: cupR * 1.00, w: (state.hydro ? 2.9 : 2.1) },
-      { t: 1.03, r: cupR * 1.02, w: (state.hydro ? 2.5 : 1.8) },
-      { t: 1.10, r: cupR * 0.96, w: (state.hydro ? 2.0 : 1.4) }
-    ];
-    fornixRings.forEach(fr => {
-      trace3DRing(fr.t, fr.r);
-      // When hydronephrotic (Saline Distend), the hollow cup fills slightly fuller (forniceal clubbing)
-      if (state.hydro) {
-        ctx.fillStyle = `rgba(20, 30, 46, ${(0.18 * antAlphaScale).toFixed(2)})`;
-        ctx.fill();
-      }
-      ctx.lineWidth = fr.w * scale;
-      ctx.strokeStyle = `rgba(16, 24, 38, ${(0.42 * antAlphaScale).toFixed(2)})`;
-      ctx.stroke();
+    // 3. Softly Carve the 3D Renal Papillae out of the Liquid Contrast (Creates true concave horns side-on AND smooth concentric ring end-on!)
+    targetCtx.globalCompositeOperation = 'destination-out';
+    papillaCarves.forEach(pc => {
+      const g = targetCtx.createRadialGradient(pc.x, pc.y, pc.r * 0.12, pc.x, pc.y, pc.r);
+      g.addColorStop(0, state.hydro ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.68)');
+      g.addColorStop(0.65, state.hydro ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.42)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      targetCtx.fillStyle = g;
+      targetCtx.beginPath();
+      targetCtx.arc(pc.x, pc.y, pc.r, 0, Math.PI * 2);
+      targetCtx.fill();
     });
+    targetCtx.restore();
+  }
 
-    // Subtle Target Indicator Ring (hidden in Exam Mode)
+  // Composite 1: Anterior Calyx Layer (lighter/fainter depth contrast unless Case 5 overlap trap)
+  renderLiquid3DCalyxLayer(pyeloCtx, [{ cal: c.antCalyx, isSelected: false }], false);
+  ctx.save();
+  ctx.globalAlpha = state.caseIdx === 4 ? 0.66 : 0.44;
+  ctx.filter = `blur(${Math.max(0.8, scale * 0.45)}px)`;
+  ctx.drawImage(pyeloCanvas, 0, 0);
+  ctx.restore();
+
+  // Composite 2: Main Posterior Collecting System + Funnel Renal Pelvis (One seamless liquid silhouette!)
+  const postList = Object.keys(c.calyces).map(k => ({ cal: c.calyces[k], isSelected: k === state.targetKey }));
+  renderLiquid3DCalyxLayer(pyeloCtx, postList, true);
+  ctx.save();
+  ctx.globalAlpha = state.hydro ? 0.88 : 0.82;
+  ctx.filter = `blur(${Math.max(0.9, scale * 0.42)}px)`;
+  ctx.drawImage(pyeloCanvas, 0, 0);
+  ctx.restore();
+
+  // Subtle Target Indicator Ring & 5mL Air Bolus Pockets (Posterior Calyces Only!)
+  Object.keys(c.calyces).forEach(k => {
+    const cal = c.calyces[k];
+    if (cal.isDiverticulum && !state.diverticulumOpacified) return;
     const pCal = proj(cal);
-    if (isSelectedTarget && !state.examMode) {
-      ctx.beginPath();
-      ctx.arc(pCal.x, pCal.y, (cupR + 3.0) * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(2, 132, 199, 0.42)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 3]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    const cr = (cal.cupR || 7.5) * scale;
 
-    // 5mL Air Bolus floats as a soft bright pocket ONLY into POSTERIOR calyces!
-    if (state.airBolus && isPost) {
-      const airR = cupR * 0.72 * scale;
+    if (state.airBolus) {
+      const airR = cr * 0.72;
       const ag = ctx.createRadialGradient(pCal.x, pCal.y, 1, pCal.x, pCal.y, airR);
       ag.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
-      ag.addColorStop(0.75, 'rgba(241, 245, 249, 0.78)');
+      ag.addColorStop(0.75, 'rgba(241, 245, 249, 0.76)');
       ag.addColorStop(1, 'rgba(203, 213, 225, 0)');
       ctx.fillStyle = ag;
       ctx.beginPath(); ctx.arc(pCal.x, pCal.y, airR, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.restore();
-  }
 
-  // Render Anterior Calyx, Organic Funnel Renal Pelvis, then Posterior Calyces
-  ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
-  ctx.shadowBlur = Math.max(2, scale * 1.2);
-
-  drawTrue3DCalyxDRR(c.antCalyx, false, false);
-
-  // Funnel-Shaped Organic Renal Pelvis
-  const pRad = ((c.stoneType === 'bifid' ? 9.5 : 13.0) + (state.hydro ? 2.2 : 0)) * scale;
-  ctx.beginPath();
-  ctx.moveTo(pPel.x - pRad * 0.55, pPel.y - pRad * 0.85);
-  ctx.bezierCurveTo(pPel.x + pRad * 0.95, pPel.y - pRad * 1.05, pPel.x + pRad * 1.1, pPel.y + pRad * 0.75, pPel.x + pRad * 0.25, pPel.y + pRad * 1.0);
-  ctx.quadraticCurveTo(pUPJ.x + 2 * scale, pUPJ.y, pUPJ.x - 1 * scale, pUPJ.y);
-  ctx.quadraticCurveTo(pPel.x - pRad * 0.95, pPel.y + pRad * 0.25, pPel.x - pRad * 0.55, pPel.y - pRad * 0.85);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(20, 29, 44, 0.84)';
-  ctx.fill();
-
-  for (const k of Object.keys(c.calyces)) {
-    drawTrue3DCalyxDRR(c.calyces[k], true, k === state.targetKey);
-  }
-  ctx.restore();
+    if (k === state.targetKey && !state.examMode) {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(pCal.x, pCal.y, cr + 2.8 * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)'; ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+    }
+  });
 
   // G. ORGANIC RADIOPAQUE CALCULI & CORAL STAGHORN CASTS
   const drawOrganicStone = (pt, r) => {
@@ -374,7 +421,7 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
     const sg = ctx.createRadialGradient(s.x - r * 0.2 * scale, s.y - r * 0.2 * scale, r * 0.1 * scale, s.x, s.y, r * scale);
     sg.addColorStop(0, 'rgba(6, 10, 18, 0.96)');
     sg.addColorStop(0.75, 'rgba(15, 23, 36, 0.90)');
-    sg.addColorStop(1, 'rgba(30, 41, 59, 0.35)');
+    sg.addColorStop(1, 'rgba(30, 41, 59, 0.30)');
     ctx.beginPath(); ctx.ellipse(s.x, s.y, r * scale, r * 0.82 * scale, 0.35, 0, Math.PI * 2);
     ctx.fillStyle = sg; ctx.fill();
   };
@@ -385,18 +432,18 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
       if (!c.calyces[k]) return;
       const cal = c.calyces[k];
       const bEnd = proj({
-        x: c.pelvis.x + (cal.x - c.pelvis.x) * 0.58,
-        y: c.pelvis.y + (cal.y - c.pelvis.y) * 0.58,
-        z: c.pelvis.z + (cal.z - c.pelvis.z) * 0.58
+        x: c.pelvis.x + (cal.x - c.pelvis.x) * 0.56,
+        y: c.pelvis.y + (cal.y - c.pelvis.y) * 0.56,
+        z: c.pelvis.z + (cal.z - c.pelvis.z) * 0.56
       });
       ctx.beginPath(); ctx.moveTo(pPel.x, pPel.y); ctx.lineTo(bEnd.x, bEnd.y);
-      ctx.lineWidth = 5.6 * scale; ctx.strokeStyle = 'rgba(8, 12, 22, 0.90)'; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.lineWidth = 5.4 * scale; ctx.strokeStyle = 'rgba(8, 12, 22, 0.92)'; ctx.lineCap = 'round'; ctx.stroke();
     });
-    drawOrganicStone(c.pelvis, 9.2);
+    drawOrganicStone(c.pelvis, 9.0);
   } else if (c.stoneType === 'diverticulum') {
     drawOrganicStone(c.calyces.middle, 4.4);
   } else {
-    drawOrganicStone(c.pelvis, 8.2);
+    drawOrganicStone(c.pelvis, 8.0);
   }
 
   // Extravasation Blush Clouds
