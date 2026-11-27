@@ -1,5 +1,5 @@
 // ============================================================================
-// FILE: physics.js — v8.0 PRO (ALL BUG FIXES + OR EXAM MODE ENGINE)
+// FILE: physics.js — v8.1 PRO (UNRESTRICTED FREE NEEDLE MOVEMENT BEFORE PUNCTURE)
 // ============================================================================
 const lihCanvas = document.createElement('canvas');
 const lihCtx = lihCanvas.getContext('2d');
@@ -76,12 +76,21 @@ function getInfundibularUnitVector(cal) {
   const oldPb = document.getElementById('profPlaybookCard');
   if (oldPb) oldPb.remove();
 
+  // UNLOCK FULL SLIDER RANGES FOR UNRESTRICTED PRE-PUNCTURE MOVEMENT!
+  const sLat = document.getElementById('sLat');
+  const sCC = document.getElementById('sCC');
+  const sCor = document.getElementById('sCor');
+  const sPitch = document.getElementById('sPitch');
+  if (sLat)   { sLat.min = "-5.5"; sLat.max = "8.5"; }
+  if (sCC)    { sCC.min = "-7.0";  sCC.max = "6.5"; }
+  if (sCor)   { sCor.min = "-180"; sCor.max = "180"; }
+  if (sPitch) { sPitch.min = "0";  sPitch.max = "75"; }
+
   const caseSel = document.getElementById('caseSelect');
   if (caseSel && CASES.length > 0) {
     caseSel.innerHTML = CASES.map((c, idx) => `<option value="${idx}">${c.name}</option>`).join('');
   }
 
-  // True 52° geometry for Case 2 lower_lat
   if (CASES[1] && CASES[1].calyces && CASES[1].calyces.lower_lat) {
     CASES[1].calyces.lower_lat.x = 78;
     CASES[1].calyces.lower_lat.y = -22;
@@ -155,7 +164,6 @@ function toggleExamMode() {
     state.contFluoro = false;
     const cfBtn = document.getElementById('contFluoroBtn');
     if (cfBtn) { cfBtn.textContent = 'Fluoro: OFF (LIH)'; cfBtn.classList.remove('active'); }
-    // Start exam mode at a neutral calyx so user chooses the right calyx too!
     initCase(state.caseIdx, true);
   } else {
     state.blindMode = false;
@@ -229,7 +237,6 @@ function initCase(idx, keepCalyx = false) {
   state.caseIdx = idx;
   const c = CASES[idx];
   if (!keepCalyx) {
-    // In Exam Mode, always start on lower_lat so the user has to decide if another calyx is better!
     state.targetKey = state.examMode ? 'lower_lat' : c.defaultCalyx;
     document.getElementById('calyxSelect').value = state.targetKey;
   }
@@ -240,7 +247,6 @@ function initCase(idx, keepCalyx = false) {
   state.cArmAx = 0; state.cArmOb = 0;
   state.latCm = 3.5; state.ccCm = -1.0; state.corDeg = 0.0; state.pitchDeg = 22.0; state.depthMm = 0;
 
-  // Reset per-case telemetry & diverticulum opacification
   state.fluoroSec = 0;
   const fdEl = document.getElementById('dosePill');
   if (fdEl) fdEl.textContent = '0.0s | 0.00 mGy';
@@ -446,14 +452,14 @@ function syncAllUI() {
   document.getElementById('cArmReadout').textContent = `Axial: ${state.cArmAx >= 0 ? '+' : ''}${Math.round(state.cArmAx)}° | Tilt: ${state.cArmOb >= 0 ? '+' : ''}${Math.round(state.cArmOb)}°`;
 
   document.getElementById('sLat').value = state.latCm.toFixed(1);
-  document.getElementById('vLat').textContent = state.latCm.toFixed(1) + ' cm';
+  document.getElementById('vLat').textContent = (state.latCm >= 0 ? '+' : '') + state.latCm.toFixed(1) + ' cm';
   document.getElementById('sCC').value = state.ccCm.toFixed(1);
   document.getElementById('vCC').textContent = (state.ccCm >= 0 ? '+' : '') + state.ccCm.toFixed(1) + ' cm';
   document.getElementById('sCor').value = state.corDeg;
   document.getElementById('vCor').textContent = (state.corDeg >= 0 ? '+' : '') + state.corDeg.toFixed(1) + '°';
   document.getElementById('sPitch').value = state.pitchDeg;
 
-  const pitchDesc = state.pitchDeg < 25 ? 'Steep/Deep' : (state.pitchDeg > 40 ? 'Shallow/Flat' : 'Medium');
+  const pitchDesc = state.pitchDeg < 5 ? 'Vertical' : (state.pitchDeg < 25 ? 'Steep/Deep' : (state.pitchDeg > 40 ? 'Shallow/Flat' : 'Medium'));
   document.getElementById('vPitch').textContent = `${state.pitchDeg.toFixed(1)}° (${pitchDesc})`;
 
   document.getElementById('sDepth').value = state.depthMm;
@@ -465,7 +471,7 @@ function syncAllUI() {
   const showHints = !state.examMode && (state.assistedSnapped || state.autoPlaying);
   document.getElementById('trigHint').textContent = state.examMode
     ? '🎓 EXAM MODE (BLIND)'
-    : (showHints ? `Tract:${Math.round(Math.hypot(surfMm, cal.z))}mm | Ideal:${(Math.atan2(surfMm, cal.z) * 180 / Math.PI).toFixed(1)}°` : 'Manual OR Mode');
+    : (showHints ? `Tract:${Math.round(Math.hypot(surfMm, cal.z))}mm | Ideal:${(Math.atan2(surfMm, cal.z) * 180 / Math.PI).toFixed(1)}°` : 'Drag Tip on C-Arm = Move');
 }
 
 document.getElementById('caseSelect').addEventListener('change', e => initCase(parseInt(e.target.value, 10), false));
@@ -544,24 +550,69 @@ function autoTrigPointB() {
   state.lihDirty = true; syncAllUI(); updateDiagnosticsAndCoach();
 }
 
-let draggingFluoroHub = false, draggingDepthScrubber = false, lastPointer = { x: 0, y: 0 };
+// ============================================================================
+// FREE PRE-PUNCTURE NEEDLE DRAGGING (DIRECTLY ON C-ARM & FLANK MAP!)
+// ============================================================================
+let draggingFluoroHub = false, draggingFluoroTip = false, draggingDepthScrubber = false, lastPointer = { x: 0, y: 0 };
+
 fluoroCanvas.addEventListener('pointerdown', e => {
   if (e.target.tagName === 'BUTTON') return;
   stopAutoSolve(false);
   const rect = fluoroCanvas.getBoundingClientRect();
-  if (e.clientX - rect.left > rect.width - 44) { draggingDepthScrubber = true; setExactDepth(Math.round(Math.max(0, Math.min(1, (e.clientY - rect.top - 40) / (rect.height - 80))) * 125)); return; }
-  draggingFluoroHub = true; lastPointer = { x: e.clientX, y: e.clientY };
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+
+  if (px > rect.width - 44) {
+    draggingDepthScrubber = true;
+    setExactDepth(Math.round(Math.max(0, Math.min(1, (py - 40) / (rect.height - 80))) * 125));
+    return;
+  }
+
+  // Before puncture (depth <= 1mm): grabbing near the needle tip moves Point B freely across the skin on the C-arm!
+  if (state.depthMm <= 1.5) {
+    const cx = rect.width / 2, cy = rect.height * 0.48;
+    const scale = (Math.min(rect.width, rect.height) * 0.44) / 74;
+    const c = getLiveAnatomy(), ng = getNeedle3D();
+    const pTip = project3D(ng.tip, { x: 74, y: 4, z: c.targetCalyx.z });
+    const tipScreenX = cx + pTip.u * scale, tipScreenY = cy - pTip.v * scale;
+    if (Math.hypot(px - tipScreenX, py - tipScreenY) < 24) {
+      draggingFluoroTip = true;
+      lastPointer = { x: e.clientX, y: e.clientY };
+      return;
+    }
+  }
+
+  draggingFluoroHub = true;
+  lastPointer = { x: e.clientX, y: e.clientY };
 });
+
 window.addEventListener('pointermove', e => {
-  if (draggingDepthScrubber) { const rect = fluoroCanvas.getBoundingClientRect(); setExactDepth(Math.round(Math.max(0, Math.min(1, (e.clientY - rect.top - 40) / (rect.height - 80))) * 125 * 2) / 2); return; }
+  if (draggingDepthScrubber) {
+    const rect = fluoroCanvas.getBoundingClientRect();
+    setExactDepth(Math.round(Math.max(0, Math.min(1, (e.clientY - rect.top - 40) / (rect.height - 80))) * 125 * 2) / 2);
+    return;
+  }
+  if (draggingFluoroTip) {
+    const rect = fluoroCanvas.getBoundingClientRect();
+    const scale = (Math.min(rect.width, rect.height) * 0.44) / 74;
+    const dxMm = (e.clientX - lastPointer.x) / scale;
+    const dyMm = -(e.clientY - lastPointer.y) / scale;
+    lastPointer = { x: e.clientX, y: e.clientY };
+    const cosAx = Math.max(0.45, Math.cos(state.cArmAx * Math.PI / 180));
+    const cosOb = Math.max(0.45, Math.cos(state.cArmOb * Math.PI / 180));
+    state.latCm = Math.max(-5.5, Math.min(8.5, Math.round((state.latCm + (dxMm / cosAx) / 10) * 10) / 10));
+    state.ccCm = Math.max(-7.0, Math.min(6.5, Math.round((state.ccCm + (dyMm / cosOb) / 10) * 10) / 10));
+    if (state.contFluoro || state.pedalDown) state.lihDirty = true;
+    syncAllUI(); updateDiagnosticsAndCoach();
+    return;
+  }
   if (!draggingFluoroHub) return;
-  state.pitchDeg = Math.max(10, Math.min(60, state.pitchDeg + (e.clientX - lastPointer.x) * 0.12));
-  state.corDeg = Math.max(-75, Math.min(75, state.corDeg + (e.clientY - lastPointer.y) * 0.15));
+  state.pitchDeg = Math.max(0, Math.min(75, state.pitchDeg + (e.clientX - lastPointer.x) * 0.14));
+  state.corDeg = Math.max(-180, Math.min(180, state.corDeg + (e.clientY - lastPointer.y) * 0.18));
   lastPointer = { x: e.clientX, y: e.clientY }; checkDeepPivot();
   if (state.contFluoro || state.pedalDown) state.lihDirty = true;
   syncAllUI(); updateDiagnosticsAndCoach();
 });
-window.addEventListener('pointerup', () => { draggingFluoroHub = false; draggingDepthScrubber = false; });
+window.addEventListener('pointerup', () => { draggingFluoroHub = false; draggingFluoroTip = false; draggingDepthScrubber = false; });
 fluoroCanvas.addEventListener('wheel', e => { e.preventDefault(); stepDepth(e.deltaY < 0 ? 2 : -2); }, { passive: false });
 
 let draggingSkinPointB = false;
@@ -571,10 +622,26 @@ skinCanvas.addEventListener('pointerdown', e => {
   const scale = Math.min(rect.width / 185, rect.height / 145);
   const ox = 20 * scale, oy = rect.height * 0.48;
   const wx = (e.clientX - rect.left - ox) / scale, wy = (oy - (e.clientY - rect.top)) / scale;
+
+  // Priority 1: If clicking near Point B (orange dot), ALWAYS drag Point B (even if resting on top of a calyx!)
+  const ng = getNeedle3D();
+  if (Math.hypot(wx - ng.skinEntry.x, wy - ng.skinEntry.y) < 10) {
+    draggingSkinPointB = true;
+    movePointBOnSkin(wx, wy);
+    return;
+  }
+
+  // Priority 2: Clicking a DIFFERENT calyx selects that calyx; clicking the ALREADY-selected calyx moves Point B onto Point A!
   const dyResp = getRespShift(), c = CASES[state.caseIdx];
   for (const key of Object.keys(c.calyces)) {
+    if (key === state.targetKey) continue;
     const cal = c.calyces[key];
-    if (Math.hypot(wx - cal.x, wy - (cal.y + dyResp)) < 7.5) { state.targetKey = key; document.getElementById('calyxSelect').value = key; initCase(state.caseIdx, true); return; }
+    if (Math.hypot(wx - cal.x, wy - (cal.y + dyResp)) < 6.5) {
+      state.targetKey = key;
+      document.getElementById('calyxSelect').value = key;
+      initCase(state.caseIdx, true);
+      return;
+    }
   }
   draggingSkinPointB = true; movePointBOnSkin(wx, wy);
 });
@@ -586,10 +653,12 @@ window.addEventListener('pointermove', e => {
   movePointBOnSkin((e.clientX - rect.left - ox) / scale, (oy - (e.clientY - rect.top)) / scale);
 });
 window.addEventListener('pointerup', () => { draggingSkinPointB = false; });
+
 function movePointBOnSkin(wx, wy) {
   const cal = getTargetCalyxBase();
-  state.latCm = Math.round(Math.max(0.5, Math.min(8.0, (wx - cal.x) / 10)) * 10) / 10;
-  state.ccCm = Math.round(Math.max(-6.0, Math.min(5.0, (wy - (cal.y + getPlannedRespShift())) / 10)) * 10) / 10;
+  // UNRESTRICTED: Can now move medially past the calyx tip (down to -5.5cm) or anywhere on the flank!
+  state.latCm = Math.round(Math.max(-5.5, Math.min(8.5, (wx - cal.x) / 10)) * 10) / 10;
+  state.ccCm = Math.round(Math.max(-7.0, Math.min(6.5, (wy - (cal.y + getPlannedRespShift())) / 10)) * 10) / 10;
   if (state.contFluoro || state.pedalDown) state.lihDirty = true;
   syncAllUI(); updateDiagnosticsAndCoach();
 }
@@ -598,8 +667,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); startPedal(); }
   else if (e.code === 'ArrowUp') { e.preventDefault(); stepDepth(1); }
   else if (e.code === 'ArrowDown') { e.preventDefault(); stepDepth(-1); }
-  else if (e.code === 'ArrowRight') { e.preventDefault(); state.pitchDeg = Math.min(60, state.pitchDeg + 0.5); if (state.contFluoro || state.pedalDown) state.lihDirty = true; syncAllUI(); updateDiagnosticsAndCoach(); }
-  else if (e.code === 'ArrowLeft') { e.preventDefault(); state.pitchDeg = Math.max(10, state.pitchDeg - 0.5); if (state.contFluoro || state.pedalDown) state.lihDirty = true; syncAllUI(); updateDiagnosticsAndCoach(); }
+  else if (e.code === 'ArrowRight') { e.preventDefault(); state.pitchDeg = Math.min(75, state.pitchDeg + 0.5); if (state.contFluoro || state.pedalDown) state.lihDirty = true; syncAllUI(); updateDiagnosticsAndCoach(); }
+  else if (e.code === 'ArrowLeft') { e.preventDefault(); state.pitchDeg = Math.max(0, state.pitchDeg - 0.5); if (state.contFluoro || state.pedalDown) state.lihDirty = true; syncAllUI(); updateDiagnosticsAndCoach(); }
   else if (e.code === 'KeyQ') setCArm(0, 0);
   else if (e.code === 'KeyE') setCArm(30, 0);
 });
@@ -679,7 +748,6 @@ function computeDiagnostics() {
   const dogLegDeg = Math.acos(dot) * 180 / Math.PI;
   const coronalMismatch = Math.abs(ng.effCor - trueCorDeg);
 
-  // Case-specific Posterior Axillary Line / Colon Boundary (Case 5 Obese = 148mm, Case 8 Retrorenal = 104mm, Normal = 126mm)
   const colonLimitX = state.caseIdx === 7 ? 104 : (state.caseIdx === 4 ? 148 : 126);
   const colonRisk = ng.skinEntry.x > colonLimitX;
   const paraspinalRisk = ng.skinEntry.x < 54;
@@ -751,7 +819,7 @@ function updateDiagnosticsAndCoach() {
   const pbBox = document.getElementById('casePlaybookBox');
   if (pbBox) {
     if (state.examMode) {
-      pbBox.innerHTML = `<div style="color:#c084fc;font-weight:700;">🎓 OR EXAM MODE: Spoilers &amp; optimal coordinates hidden. Use C-arm views or Tab 3 (Ultrasound) to execute your puncture!</div>`;
+      pbBox.innerHTML = `<div style="color:#c084fc;font-weight:700;">🎓 OR EXAM MODE: Spoilers &amp; optimal coordinates hidden. Use C-arm views, Skin Markers, or Ultrasound!</div>`;
     } else if (c.profPlaybook) {
       const cleanTrick = c.profPlaybook.trick.replace(/PROFESSOR'S TRICK\s*[—-]\s*/i, '');
       pbBox.innerHTML = `
@@ -805,11 +873,11 @@ function updateDiagnosticsAndCoach() {
   const hintEl = document.getElementById('liveHintBox');
   if (hintEl) {
     if (state.examMode) {
-      hintEl.innerHTML = `<b>🎓 Exam Mode:</b> Hold <b>[SPACE]</b> for X-ray shots. Switch to <b>Tab 3 (Real Ultrasound)</b> if you want ultrasound guidance!`;
+      hintEl.innerHTML = `<b>🎓 Exam Mode:</b> Hold <b>[SPACE]</b> for X-ray shots. Drag the needle tip on the C-Arm (at 0mm) to position Point B freely!`;
     } else if (state.respMode !== opt.respMode) {
       hintEl.innerHTML = `<b>💡 Hint:</b> Click <b>[Resp]</b> until locked in <b>${respText}</b> before puncturing.`;
     } else if (state.depthMm < 5) {
-      hintEl.innerHTML = `<b>💡 Hint (0mm):</b> Align Point B and Coronal Aim on <b>[0° AP]</b>, or drag Point B along the blue line on the Flank Map.`;
+      hintEl.innerHTML = `<b>💡 Hint (0mm):</b> Drag the needle tip directly on the C-arm or Flank Map to move freely, or use <b>📌 Marker</b> to draw your 0° AP line!`;
     } else if (state.depthMm >= 25 && state.depthMm <= 45 && Math.abs(state.cArmOb) < 10 && Math.abs(state.cArmAx) < 15) {
       hintEl.innerHTML = `<b>💡 Hint (~${Math.round(state.depthMm)}mm):</b> Past fascia! Switch C-arm to <b>${state.coachMode === 'triangulation' ? '[30° Ceph]' : '[30° Bull\'s Eye]'}</b> to verify depth Pitch.`;
     } else if (state.depthMm > 45 && !state.styletPulled) {
@@ -856,6 +924,7 @@ function openAutomaticPunctureReview(d, c, cal, opt) {
   if (d.ribHit || d.intercostalHit) { score -= 25; howToImprove.push(`<b>Costal / Subcostal Vessel Hazard:</b> Skate directly over the <b>upper border of the 12th rib</b>.`); }
   if (d.pleuraHit) { score -= 30; howToImprove.push(`<b>Pleural Transgression:</b> Stay on the upper border of the 12th rib in <b>Exp Hold</b>.`); }
   if (d.colonRisk) { score -= 30; howToImprove.push(`<b>Retrorenal Colon Perforation Risk:</b> Keep Lateral Offset L near <b>${opt.latCm} cm</b>.`); }
+  if (d.paraspinalRisk && state.depthMm > 10) { score -= 20; howToImprove.push(`<b>Paraspinal Muscle / Lumbar Vessel Risk:</b> Point B was too medial (near the spine); move laterally toward <b>L=${opt.latCm} cm</b>.`); }
   if (cal.reachPct < 70) { score -= 15; const best = c.calyces[c.defaultCalyx]; howToImprove.push(`<b>Suboptimal Calyx (${cal.reachPct}% Reach):</b> Switch target to <b>${best.label} (${best.reachPct}% reach)</b>.`); }
 
   if (c.clinicalBrief) patientNotes.push(`<b>Patient Scenario:</b> ${c.clinicalBrief}`);
