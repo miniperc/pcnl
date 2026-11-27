@@ -1,6 +1,6 @@
 // ============================================================================
-// FILE: renderer.js — v9.5 SEAMLESS LIQUID-CONTRAST 3D DRR PYELOGRAM ENGINE
-// Zero Slinky Rings | Smooth 3D Papillary Carve | Real-Time B-Mode Ultrasound
+// FILE: renderer.js — v9.6 RADIOPAQUE FLANK MARKER NEEDLES + HIDE AXIS LINE
+// Seamless 3D Liquid Pyelogram + Interactive 3D Skin Markers + Real Ultrasound
 // ============================================================================
 const _origGetLiveAnatomy = window.getLiveAnatomy;
 if (typeof _origGetLiveAnatomy === 'function') {
@@ -18,20 +18,125 @@ if (typeof _origGetLiveAnatomy === 'function') {
   };
 }
 
-// Micro-CSS fix so [ ] checklist brackets never wrap onto two lines
-(function injectTinyFixes() {
-  if (document.getElementById('tinySimFixes')) return;
-  const st = document.createElement('style');
-  st.id = 'tinySimFixes';
-  st.textContent = '.coach-item > span:first-child { white-space: nowrap; flex-shrink: 0; }';
-  document.head.appendChild(st);
+// State for Radiopaque Skin Marker Needles & Axis Line Visibility
+state.skinMarkers = [];       // Array of { x1, y1, x2, y2, isDot } at skin z = 0
+state.activeMarkerDraft = null;
+state.markerToolOn = false;
+state.showAxisLine = true;
+
+// Inject Checkbox Wrap Fix & Flank Map Marker Toolbar Buttons
+(function injectFlankMarkerControls() {
+  if (!document.getElementById('tinySimFixes')) {
+    const st = document.createElement('style');
+    st.id = 'tinySimFixes';
+    st.textContent = '.coach-item > span:first-child { white-space: nowrap; flex-shrink: 0; }';
+    document.head.appendChild(st);
+  }
+
+  const snapBtn = document.getElementById('snapOptBtn');
+  const btnWrap = snapBtn ? snapBtn.parentElement : null;
+  if (!btnWrap || document.getElementById('markerToolBtn')) return;
+
+  const mkBtn = document.createElement('button');
+  mkBtn.id = 'markerToolBtn';
+  mkBtn.style.cssText = 'padding:2px 5px;font-size:9.8px;border-color:#c084fc;color:#e9d5ff;font-weight:700;';
+  mkBtn.textContent = '📌 Marker: OFF';
+  mkBtn.title = 'Click & drag on Flank Map to lay a radiopaque metal marker needle on the skin (or click to drop a pin). Appears live on C-arm!';
+  mkBtn.onclick = () => {
+    state.markerToolOn = !state.markerToolOn;
+    mkBtn.textContent = state.markerToolOn ? '📌 Marker: ON (Drag Skin)' : '📌 Marker: OFF';
+    mkBtn.style.background = state.markerToolOn ? '#7e22ce' : '';
+    mkBtn.style.color = state.markerToolOn ? '#fff' : '#e9d5ff';
+    skinCanvas.style.cursor = state.markerToolOn ? 'crosshair' : 'default';
+  };
+
+  const clrBtn = document.createElement('button');
+  clrBtn.id = 'clearMarkersBtn';
+  clrBtn.style.cssText = 'padding:2px 5px;font-size:9.8px;color:#fca5a5;';
+  clrBtn.textContent = '🗑 Clear';
+  clrBtn.title = 'Remove all placed skin marker needles';
+  clrBtn.onclick = () => {
+    state.skinMarkers = [];
+    state.activeMarkerDraft = null;
+    state.lihDirty = true;
+  };
+
+  const axisBtn = document.createElement('button');
+  axisBtn.id = 'toggleAxisBtn';
+  axisBtn.style.cssText = 'padding:2px 5px;font-size:9.8px;';
+  axisBtn.textContent = '👁️ Hide Axis Line';
+  axisBtn.title = 'Hide or show the helper blue dashed calyceal extension line on the Flank Map';
+  axisBtn.onclick = () => {
+    state.showAxisLine = !state.showAxisLine;
+    axisBtn.textContent = state.showAxisLine ? '👁️ Hide Axis Line' : '👁️ Show Axis Line';
+    axisBtn.classList.toggle('warn-active', !state.showAxisLine);
+  };
+
+  btnWrap.appendChild(mkBtn);
+  btnWrap.appendChild(clrBtn);
+  btnWrap.appendChild(axisBtn);
 })();
 
-// Dedicated offscreen layer so the entire collecting system renders as ONE seamless liquid contrast silhouette
+// Capture-phase pointer listeners on skinCanvas to place radiopaque marker needles without dragging Point B
+(function bindSkinMarkerPlacement() {
+  function getSkinWorldCoords(e) {
+    const rect = skinCanvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / 185, rect.height / 145);
+    const ox = 20 * scale, oy = rect.height * 0.48;
+    return {
+      x: (e.clientX - rect.left - ox) / scale,
+      y: (oy - (e.clientY - rect.top)) / scale
+    };
+  }
+
+  skinCanvas.addEventListener('pointerdown', e => {
+    if (!state.markerToolOn) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    const pt = getSkinWorldCoords(e);
+    state.activeMarkerDraft = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, isDot: true };
+    skinCanvas.setPointerCapture(e.pointerId);
+    state.lihDirty = true;
+  }, true);
+
+  skinCanvas.addEventListener('pointermove', e => {
+    if (!state.activeMarkerDraft) return;
+    e.stopImmediatePropagation();
+    const pt = getSkinWorldCoords(e);
+    state.activeMarkerDraft.x2 = pt.x;
+    state.activeMarkerDraft.y2 = pt.y;
+    state.activeMarkerDraft.isDot = Math.hypot(pt.x - state.activeMarkerDraft.x1, pt.y - state.activeMarkerDraft.y1) < 4.5;
+    if (state.contFluoro || state.pedalDown) state.lihDirty = true;
+  }, true);
+
+  const finishMarker = e => {
+    if (!state.activeMarkerDraft) return;
+    e.stopImmediatePropagation();
+    state.skinMarkers.push({ ...state.activeMarkerDraft });
+    state.activeMarkerDraft = null;
+    state.lihDirty = true;
+  };
+  skinCanvas.addEventListener('pointerup', finishMarker, true);
+  skinCanvas.addEventListener('pointercancel', finishMarker, true);
+})();
+
+// Clear placed skin markers automatically when switching to a brand-new case
+const _origInitCase = window.initCase;
+if (typeof _origInitCase === 'function') {
+  window.initCase = function (idx, keepCalyx) {
+    if (!keepCalyx) {
+      state.skinMarkers = [];
+      state.activeMarkerDraft = null;
+    }
+    _origInitCase(idx, keepCalyx);
+  };
+}
+
+// Dedicated offscreen layer for seamless liquid contrast pyelogram
 const pyeloCanvas = document.createElement('canvas');
 const pyeloCtx = pyeloCanvas.getContext('2d');
 
-// Pre-generated lightweight X-ray quantum mottle (grain) tile for 60 FPS realism
+// Pre-generated lightweight X-ray quantum mottle (grain) tile
 const xrayNoiseTile = document.createElement('canvas');
 xrayNoiseTile.width = 180;
 xrayNoiseTile.height = 180;
@@ -92,7 +197,7 @@ function loop(now) {
 }
 
 // ----------------------------------------------------------------------------
-// 1. REALISTIC C-ARM FLUOROSCOPY (SEAMLESS LIQUID-CONTRAST 3D PYELOGRAM)
+// 1. REALISTIC C-ARM FLUOROSCOPY (WITH 3D RADIOPAQUE SKIN MARKER NEEDLES!)
 // ----------------------------------------------------------------------------
 function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.save();
@@ -158,7 +263,7 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
   }
   ctx.restore();
 
-  // B. ANATOMICAL LUMBAR SPINE (Hourglass Vertebrae + Pedicles + Processes)
+  // B. ANATOMICAL LUMBAR SPINE
   ctx.save();
   for (let vy = -52; vy <= 52; vy += 26) {
     const vc = proj({ x: 10, y: vy, z: 75 });
@@ -250,16 +355,12 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.lineWidth = 1.15 * scale; ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)'; ctx.stroke();
   ctx.restore();
 
-  // F. SEAMLESS LIQUID-CONTRAST 3D LOFTED PYELOGRAM (ZERO SLINKY RINGS!)
-  // Draws a solid 3D lofted surface from pelvis -> infundibular waist -> calyceal cup onto pyeloCanvas,
-  // then softly carves the 3D renal papilla indentation so contrast merges like real liquid!
+  // F. SEAMLESS LIQUID-CONTRAST 3D LOFTED PYELOGRAM
   function renderLiquid3DCalyxLayer(targetCtx, calList, includePelvis) {
     targetCtx.save();
     targetCtx.clearRect(0, 0, w, h);
     targetCtx.fillStyle = '#0f1726';
-    targetCtx.strokeStyle = '#0f1726';
 
-    // 1. Draw Funnel Renal Pelvis (merges seamlessly into infundibula!)
     if (includePelvis) {
       const pRad = ((c.stoneType === 'bifid' ? 9.5 : 13.0) + (state.hydro ? 2.0 : 0)) * scale;
       targetCtx.beginPath();
@@ -272,8 +373,6 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
     }
 
     const papillaCarves = [];
-
-    // 2. Loft Smooth 3D Liquid Funnel (Pelvis -> Tapered Infundibulum -> Flared Chalice Cup)
     calList.forEach(({ cal, isSelected }) => {
       if (cal.isDiverticulum && !state.diverticulumOpacified) return;
 
@@ -296,14 +395,10 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
       const cupR = (cal.cupR || 7.5) * (state.hydro ? 1.06 : 0.96);
       const dimple = isSelected ? d.dimpleFactor : 0;
 
-      // Smooth 3D anatomical profile from pelvis (t=0) to forniceal rim (t=1.06)
       const profile = [
-        { t: 0.00, r: neckR * 1.15 },
-        { t: 0.25, r: neckR * 0.72 },
-        { t: 0.50, r: neckR * 0.62 },
-        { t: 0.70, r: neckR * 0.82 },
-        { t: 0.86, r: cupR * 0.86 },
-        { t: 0.98, r: cupR * 1.04 },
+        { t: 0.00, r: neckR * 1.15 }, { t: 0.25, r: neckR * 0.72 },
+        { t: 0.50, r: neckR * 0.62 }, { t: 0.70, r: neckR * 0.82 },
+        { t: 0.86, r: cupR * 0.86 },  { t: 0.98, r: cupR * 1.04 },
         { t: 1.06, r: cupR * 0.98 }
       ];
 
@@ -326,29 +421,22 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
         return pts;
       });
 
-      // Fill continuous lofted quads connecting ring[k] to ring[k+1] + solid end-caps (100% seamless!)
       for (let k = 0; k < projectedRings.length - 1; k++) {
         const rA = projectedRings[k], rB = projectedRings[k + 1];
         for (let i = 0; i < segs; i++) {
           const j = (i + 1) % segs;
           targetCtx.beginPath();
-          targetCtx.moveTo(rA[i].x, rA[i].y);
-          targetCtx.lineTo(rA[j].x, rA[j].y);
-          targetCtx.lineTo(rB[j].x, rB[j].y);
-          targetCtx.lineTo(rB[i].x, rB[i].y);
-          targetCtx.closePath();
-          targetCtx.fill();
+          targetCtx.moveTo(rA[i].x, rA[i].y); targetCtx.lineTo(rA[j].x, rA[j].y);
+          targetCtx.lineTo(rB[j].x, rB[j].y); targetCtx.lineTo(rB[i].x, rB[i].y);
+          targetCtx.closePath(); targetCtx.fill();
         }
       }
-      // Solid fill of the distal cup cap so there is never an internal seam
       const lastR = projectedRings[projectedRings.length - 1];
       targetCtx.beginPath();
       lastR.forEach((p, idx) => idx === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
-      targetCtx.closePath();
-      targetCtx.fill();
+      targetCtx.closePath(); targetCtx.fill();
 
-      // Store the 3D position of the solid renal papilla dome indenting into the outer face of the cup!
-      const papT = state.hydro ? 1.15 : 1.07; // Retreats slightly during Saline Distend (forniceal blunting!)
+      const papT = state.hydro ? 1.15 : 1.07;
       const papPt = proj({
         x: origin3D.x + ax * papT - ux * dimple * 2.2,
         y: origin3D.y + ay * papT - uy * dimple * 2.2,
@@ -357,7 +445,6 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
       papillaCarves.push({ x: papPt.x, y: papPt.y, r: cupR * (state.hydro ? 0.56 : 0.72) * scale });
     });
 
-    // 3. Softly Carve the 3D Renal Papillae out of the Liquid Contrast (Creates true concave horns side-on AND smooth concentric ring end-on!)
     targetCtx.globalCompositeOperation = 'destination-out';
     papillaCarves.forEach(pc => {
       const g = targetCtx.createRadialGradient(pc.x, pc.y, pc.r * 0.12, pc.x, pc.y, pc.r);
@@ -365,14 +452,11 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
       g.addColorStop(0.65, state.hydro ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.42)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       targetCtx.fillStyle = g;
-      targetCtx.beginPath();
-      targetCtx.arc(pc.x, pc.y, pc.r, 0, Math.PI * 2);
-      targetCtx.fill();
+      targetCtx.beginPath(); targetCtx.arc(pc.x, pc.y, pc.r, 0, Math.PI * 2); targetCtx.fill();
     });
     targetCtx.restore();
   }
 
-  // Composite 1: Anterior Calyx Layer (lighter/fainter depth contrast unless Case 5 overlap trap)
   renderLiquid3DCalyxLayer(pyeloCtx, [{ cal: c.antCalyx, isSelected: false }], false);
   ctx.save();
   ctx.globalAlpha = state.caseIdx === 4 ? 0.66 : 0.44;
@@ -380,7 +464,6 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.drawImage(pyeloCanvas, 0, 0);
   ctx.restore();
 
-  // Composite 2: Main Posterior Collecting System + Funnel Renal Pelvis (One seamless liquid silhouette!)
   const postList = Object.keys(c.calyces).map(k => ({ cal: c.calyces[k], isSelected: k === state.targetKey }));
   renderLiquid3DCalyxLayer(pyeloCtx, postList, true);
   ctx.save();
@@ -389,29 +472,19 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
   ctx.drawImage(pyeloCanvas, 0, 0);
   ctx.restore();
 
-  // Subtle Target Indicator Ring & 5mL Air Bolus Pockets (Posterior Calyces Only!)
   Object.keys(c.calyces).forEach(k => {
     const cal = c.calyces[k];
     if (cal.isDiverticulum && !state.diverticulumOpacified) return;
-    const pCal = proj(cal);
-    const cr = (cal.cupR || 7.5) * scale;
-
+    const pCal = proj(cal), cr = (cal.cupR || 7.5) * scale;
     if (state.airBolus) {
       const airR = cr * 0.72;
       const ag = ctx.createRadialGradient(pCal.x, pCal.y, 1, pCal.x, pCal.y, airR);
-      ag.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
-      ag.addColorStop(0.75, 'rgba(241, 245, 249, 0.76)');
-      ag.addColorStop(1, 'rgba(203, 213, 225, 0)');
-      ctx.fillStyle = ag;
-      ctx.beginPath(); ctx.arc(pCal.x, pCal.y, airR, 0, Math.PI * 2); ctx.fill();
+      ag.addColorStop(0, 'rgba(255, 255, 255, 0.94)'); ag.addColorStop(0.75, 'rgba(241, 245, 249, 0.76)'); ag.addColorStop(1, 'rgba(203, 213, 225, 0)');
+      ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(pCal.x, pCal.y, airR, 0, Math.PI * 2); ctx.fill();
     }
-
     if (k === state.targetKey && !state.examMode) {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(pCal.x, pCal.y, cr + 2.8 * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)'; ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
-      ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.arc(pCal.x, pCal.y, cr + 2.8 * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.45)'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
     }
   });
 
@@ -419,11 +492,8 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
   const drawOrganicStone = (pt, r) => {
     const s = proj(pt);
     const sg = ctx.createRadialGradient(s.x - r * 0.2 * scale, s.y - r * 0.2 * scale, r * 0.1 * scale, s.x, s.y, r * scale);
-    sg.addColorStop(0, 'rgba(6, 10, 18, 0.96)');
-    sg.addColorStop(0.75, 'rgba(15, 23, 36, 0.90)');
-    sg.addColorStop(1, 'rgba(30, 41, 59, 0.30)');
-    ctx.beginPath(); ctx.ellipse(s.x, s.y, r * scale, r * 0.82 * scale, 0.35, 0, Math.PI * 2);
-    ctx.fillStyle = sg; ctx.fill();
+    sg.addColorStop(0, 'rgba(6, 10, 18, 0.96)'); sg.addColorStop(0.75, 'rgba(15, 23, 36, 0.90)'); sg.addColorStop(1, 'rgba(30, 41, 59, 0.30)');
+    ctx.beginPath(); ctx.ellipse(s.x, s.y, r * scale, r * 0.82 * scale, 0.35, 0, Math.PI * 2); ctx.fillStyle = sg; ctx.fill();
   };
 
   if (c.stoneType === 'staghorn' || c.stoneType === 'upper_staghorn') {
@@ -431,11 +501,7 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
     keys.forEach(k => {
       if (!c.calyces[k]) return;
       const cal = c.calyces[k];
-      const bEnd = proj({
-        x: c.pelvis.x + (cal.x - c.pelvis.x) * 0.56,
-        y: c.pelvis.y + (cal.y - c.pelvis.y) * 0.56,
-        z: c.pelvis.z + (cal.z - c.pelvis.z) * 0.56
-      });
+      const bEnd = proj({ x: c.pelvis.x + (cal.x - c.pelvis.x) * 0.56, y: c.pelvis.y + (cal.y - c.pelvis.y) * 0.56, z: c.pelvis.z + (cal.z - c.pelvis.z) * 0.56 });
       ctx.beginPath(); ctx.moveTo(pPel.x, pPel.y); ctx.lineTo(bEnd.x, bEnd.y);
       ctx.lineWidth = 5.4 * scale; ctx.strokeStyle = 'rgba(8, 12, 22, 0.92)'; ctx.lineCap = 'round'; ctx.stroke();
     });
@@ -446,29 +512,48 @@ function drawFluoroBuffer(ctx, w, h, isLive) {
     drawOrganicStone(c.pelvis, 8.0);
   }
 
-  // Extravasation Blush Clouds
   state.blushClouds.forEach(bl => {
     const pb = proj(bl);
     const g = ctx.createRadialGradient(pb.x, pb.y, 2, pb.x, pb.y, bl.r * scale);
-    g.addColorStop(0, 'rgba(15, 23, 42, 0.86)');
-    g.addColorStop(0.6, 'rgba(30, 41, 59, 0.58)');
-    g.addColorStop(1, 'rgba(30, 41, 59, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(pb.x, pb.y, bl.r * scale, 0, Math.PI * 2); ctx.fill();
+    g.addColorStop(0, 'rgba(15, 23, 42, 0.86)'); g.addColorStop(0.6, 'rgba(30, 41, 59, 0.58)'); g.addColorStop(1, 'rgba(30, 41, 59, 0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(pb.x, pb.y, bl.r * scale, 0, Math.PI * 2); ctx.fill();
   });
 
-  // H. 18G CHIBA NEEDLE & HOLLOW RADIOPAQUE LUER-LOCK HUB
+  // H. USER-PLACED RADIOPAQUE SKIN MARKER NEEDLES (AT SKIN SURFACE z = 0, TRUE 3D PARALLAX!)
+  const allMarkers = state.activeMarkerDraft ? [...state.skinMarkers, state.activeMarkerDraft] : state.skinMarkers;
+  ctx.save();
+  allMarkers.forEach(m => {
+    const p1 = proj({ x: m.x1, y: m.y1, z: 0 });
+    if (m.isDot) {
+      // Radiopaque hemostat tip / metallic skin BB pin
+      ctx.beginPath(); ctx.arc(p1.x, p1.y, 3.0 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#090d14'; ctx.fill();
+      ctx.beginPath(); ctx.arc(p1.x, p1.y, 5.0 * scale, 0, Math.PI * 2);
+      ctx.lineWidth = 1.1 * scale; ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)'; ctx.stroke();
+    } else {
+      const p2 = proj({ x: m.x2, y: m.y2, z: 0 });
+      // Radiopaque steel marker needle shaft lying flat on flank skin
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+      ctx.lineWidth = 1.6 * scale; ctx.strokeStyle = 'rgba(15, 23, 42, 0.90)'; ctx.lineCap = 'round'; ctx.stroke();
+      // Small square/loop metallic marker needle hub at start (p1) so it's distinct from the live 18G puncture needle
+      ctx.beginPath(); ctx.rect(p1.x - 2.6 * scale, p1.y - 2.6 * scale, 5.2 * scale, 5.2 * scale);
+      ctx.lineWidth = 1.4 * scale; ctx.strokeStyle = '#090d14'; ctx.stroke();
+    }
+  });
+  ctx.restore();
+
+  // I. ACTIVE 18G CHIBA PUNCTURE NEEDLE & HOLLOW LUER-LOCK HUB
   const ng = getNeedle3D();
   const pTip = proj(ng.tip), pHub = proj(ng.hub);
   ctx.save();
   ctx.beginPath(); ctx.moveTo(pHub.x, pHub.y); ctx.lineTo(pTip.x, pTip.y);
-  ctx.lineWidth = 2.0 * scale; ctx.strokeStyle = '#06090f'; ctx.lineCap = 'round'; ctx.stroke();
+  ctx.lineWidth = 2.1 * scale; ctx.strokeStyle = '#06090f'; ctx.lineCap = 'round'; ctx.stroke();
   ctx.beginPath(); ctx.arc(pTip.x, pTip.y, 1.3 * scale, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
   ctx.beginPath(); ctx.arc(pHub.x, pHub.y, 5.2 * scale, 0, Math.PI * 2); ctx.lineWidth = 2.4 * scale; ctx.strokeStyle = '#090d14'; ctx.stroke();
   ctx.beginPath(); ctx.arc(pHub.x, pHub.y, 2.2 * scale, 0, Math.PI * 2); ctx.lineWidth = 1.0 * scale; ctx.strokeStyle = 'rgba(203, 213, 225, 0.7)'; ctx.stroke();
   ctx.restore();
 
-  // I. FLUOROSCOPIC X-RAY QUANTUM MOTTLE (LIVE vs FROZEN LIH!)
+  // J. FLUOROSCOPIC X-RAY QUANTUM MOTTLE (LIVE vs FROZEN LIH!)
   ctx.save();
   const pat = ctx.createPattern(xrayNoiseTile, 'repeat');
   const jitterX = isLive ? Math.floor(Math.random() * 180) : 0;
@@ -497,7 +582,7 @@ function drawFluoroHUD(ctx, w, h, isLive) {
 }
 
 // ----------------------------------------------------------------------------
-// 2. PRONE FLANK MAP (AUTO-SCALED BY WIDTH & HEIGHT)
+// 2. PRONE FLANK MAP (WITH HIDEABLE AXIS LINE + USER-PLACED SKIN MARKERS!)
 // ----------------------------------------------------------------------------
 function drawSkinSurface(ctx, w, h) {
   ctx.save();
@@ -547,11 +632,32 @@ function drawSkinSurface(ctx, w, h) {
     }
   }
 
-  const radInf = getTargetCalyxBase().coronalDeg * Math.PI / 180;
-  const pIn = toSkin(ng.pointA.x - 24 * Math.cos(radInf), ng.pointA.y + 24 * Math.sin(radInf));
-  const pOut = toSkin(ng.pointA.x + 70 * Math.cos(radInf), ng.pointA.y - 70 * Math.sin(radInf));
-  ctx.beginPath(); ctx.moveTo(pIn.x, pIn.y); ctx.lineTo(pOut.x, pOut.y);
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+  // Hideable Helper Calyceal Extension Line (Automatically hidden in Exam Mode or when user clicks Hide Axis Line!)
+  if (state.showAxisLine && !state.examMode) {
+    const radInf = getTargetCalyxBase().coronalDeg * Math.PI / 180;
+    const pIn = toSkin(ng.pointA.x - 24 * Math.cos(radInf), ng.pointA.y + 24 * Math.sin(radInf));
+    const pOut = toSkin(ng.pointA.x + 70 * Math.cos(radInf), ng.pointA.y - 70 * Math.sin(radInf));
+    ctx.beginPath(); ctx.moveTo(pIn.x, pIn.y); ctx.lineTo(pOut.x, pOut.y);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // User-Placed Radiopaque Marker Needles on the Flank Skin
+  const allMarkers = state.activeMarkerDraft ? [...state.skinMarkers, state.activeMarkerDraft] : state.skinMarkers;
+  allMarkers.forEach(m => {
+    const sp1 = toSkin(m.x1, m.y1);
+    if (m.isDot) {
+      ctx.beginPath(); ctx.arc(sp1.x, sp1.y, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#e879f9'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
+    } else {
+      const sp2 = toSkin(m.x2, m.y2);
+      ctx.beginPath(); ctx.moveTo(sp1.x, sp1.y); ctx.lineTo(sp2.x, sp2.y);
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.beginPath(); ctx.rect(sp1.x - 4, sp1.y - 4, 8, 8);
+      ctx.fillStyle = '#c084fc'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  });
 
   const pB = toSkin(ng.skinEntry.x, ng.skinEntry.y);
   const pTip = toSkin(ng.tip.x, ng.tip.y);
@@ -566,6 +672,12 @@ function drawSkinSurface(ctx, w, h) {
   const lblY = Math.max(12, Math.min(h - 6, pB.y + 4));
   ctx.fillText(`Point B (${state.latCm.toFixed(1)}, ${state.ccCm >= 0 ? '+' : ''}${state.ccCm.toFixed(1)}cm)`, lblX, lblY);
 
+  if (state.markerToolOn) {
+    ctx.fillStyle = 'rgba(126, 34, 206, 0.88)';
+    ctx.fillRect(6, h - 22, 260, 18);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 9.5px sans-serif';
+    ctx.fillText('📌 MARKER MODE: Drag to lay needle, Click to drop pin', 12, h - 10);
+  }
   ctx.restore();
 }
 
